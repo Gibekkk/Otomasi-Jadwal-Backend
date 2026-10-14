@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -14,8 +15,11 @@ import com.jadwal.restfulapi.annotation.ErrorExample;
 import com.jadwal.restfulapi.annotation.NoAuth;
 import com.jadwal.restfulapi.annotation.SuccessExample;
 import com.jadwal.restfulapi.dto.GenerateDTO;
+import com.jadwal.restfulapi.dto.LectureDTO;
 import com.jadwal.restfulapi.handler.StatusHandler;
 import com.jadwal.restfulapi.service.FreeTableService;
+import com.jadwal.restfulapi.service.LecturerService;
+import com.jadwal.restfulapi.service.RoomService;
 import com.jadwal.restfulapi.service.ScheduleService;
 import com.jadwal.restfulapi.service.TimelineService;
 import com.jadwal.restfulapi.service.AuthService;
@@ -60,6 +64,12 @@ public class TimelineController {
     private AuthService authService;
 
     @Autowired
+    private RoomService roomService;
+
+    @Autowired
+    private LecturerService lecturerService;
+
+    @Autowired
     private StatusHandler statusHandler;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -67,7 +77,7 @@ public class TimelineController {
     private Object data = "";
 
     @NoAuth
-    @SuccessExample(value = "{\"monday\":[{\"id\":\"550e8400-e29b-41d4-a716-446655440000\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\"}],\"tuesday\":[],\"wednesday\":[],\"thursday\":[],\"friday\":[]}")
+    @SuccessExample(value = "{\"monday\":[{\"id\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\"}],\"tuesday\":[],\"wednesday\":[],\"thursday\":[],\"friday\":[]}")
     @GetMapping("/lectures")
     public ResponseEntity<Object> getLectures() {
         HTTPCode httpCode = HTTPCode.OK;
@@ -138,7 +148,7 @@ public class TimelineController {
     }
 
     @NoAuth
-    @SuccessExample(value = "[{\"id\":\"550e8400-e29b-41d4-a716-446655440000\",\"day\":\"MONDAY\",\"scheduleId\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"ruangan\":\"R.301\",\"ruanganId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"sksCount\":2}]")
+    @SuccessExample(value = "[{\"id\":\"uuid\",\"day\":\"MONDAY\",\"scheduleId\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"ruangan\":\"R.301\",\"ruanganId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"sksCount\":2}]")
     @ErrorExample(code = "404", name = "not-found", message = "Lecture Not Found")
     @GetMapping("/lectures/{lectureId}/splits")
     public ResponseEntity<Object> getLectureSplitsById(@PathVariable String lectureId) {
@@ -189,14 +199,14 @@ public class TimelineController {
     }
 
     @NoAuth
-    @SuccessExample(value = "{\"id\":\"550e8400-e29b-41d4-a716-446655440000\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\",\"canEdit\":false}")
+    @SuccessExample(value = "{\"id\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\",\"canEdit\":false}")
     @ErrorExample(code = "404", name = "not-found", message = "Lecture Not Found")
     @GetMapping("/lectures/{lectureId}")
     public ResponseEntity<Object> getLecturesById(HttpServletRequest request, @PathVariable String lectureId) {
         Optional<String> sessionToken = Optional.ofNullable(request.getHeader("Token"));
         HTTPCode httpCode = HTTPCode.OK;
         try {
-            Optional<Lecture> lectureOpt = timelineService.getLectureById(lectureId);
+            Optional<Lecture> lectureOpt = timelineService.findLectureById(lectureId);
 
             if (lectureOpt.isPresent()) {
                 Lecture pointedLecture = lectureOpt.get();
@@ -267,8 +277,7 @@ public class TimelineController {
     }
 
     @NoAuth
-    @SuccessExample(value = "[{\"id\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\"timeStart\":\"07:30:00\",\"timeEnd\":\"08:20:00\"}]")
-    @ErrorExample(code = "404", name = "not-found", message = "Status Not Found")
+    @SuccessExample(value = "[{\"id\":\"uuid\",\"timeStart\":\"07:30:00\",\"timeEnd\":\"08:20:00\"}]")
     @GetMapping("/schedules")
     public ResponseEntity<Object> getShcedules() {
         HTTPCode httpCode = HTTPCode.OK;
@@ -312,6 +321,209 @@ public class TimelineController {
             } else {
                 httpCode = HTTPCode.NOT_FOUND;
                 data = new ErrorMessage(httpCode, "Status Not Found");
+            }
+        } catch (Exception e) {
+            httpCode = HTTPCode.INTERNAL_SERVER_ERROR;
+            data = new ErrorMessage(httpCode, e.getMessage());
+        }
+
+        return ResponseEntity
+                .status(httpCode.getStatus())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(data);
+    }
+
+    @SuccessExample(value = "{\"isGenerating\":true,\"isOdd\":true,\"academicYear\":2026}")
+    @ErrorExample(code = "404", name = "not-found", message = "Lecture Not Found")
+    @PutMapping("/lecture/{lectureId}")
+    public ResponseEntity<Object> editLectureOnly(HttpServletRequest request, @RequestBody LectureDTO lectureDTO, @PathVariable String lectureId) {
+        String sessionToken = request.getHeader("Token");
+        HTTPCode httpCode = HTTPCode.OK;
+        try {
+            Optional<Session> sessionOpt = authService.findSessionBySessionToken(sessionToken);
+            if (sessionOpt.isPresent()) {
+                Session session = sessionOpt.get();
+                User user = session.getUserId();
+                if (authService.isSuperAdmin(user) || authService.isBaaAdmin(user) || authService.isProdiAdmin(user) || authService.isNtHumAdmin(user)) {
+                    lectureDTO.checkDTO();
+                    Optional<Lecture> lectureOpt = timelineService.findLectureById(lectureId);
+                    if (lectureOpt.isPresent()) {
+                        Lecture lecture = lectureOpt.get();
+                        CourseSchedule courseSchedule = lecture.getCourseScheduleId();
+                        if (authService.isProdiAdmin(user) && !courseSchedule.getCourseId().getCategoryId().equals(user.getProdiId())) {
+                            httpCode = HTTPCode.FORBIDDEN;
+                            data = new ErrorMessage(httpCode, "Access Denied");
+                        } else if (authService.isNtHumAdmin(user) && !(courseSchedule.getCourseId().getCategoryId().getName().equals("Entrepreneurship") || courseSchedule.getCourseId().getCategoryId().getName().equals("Umum"))) {
+                            httpCode = HTTPCode.FORBIDDEN;
+                            data = new ErrorMessage(httpCode, "Access Denied");
+                        } else {
+                            Lecture editedLecture = timelineService.editLecture(lecture, lectureDTO,
+                                    roomService.findRoomById(lectureDTO.getRoomId()).get(),
+                                    lecturerService.findLecturerById(lectureDTO.getLecturerId()).get(),
+                                    scheduleService.findScheduleById(lectureDTO.getScheduleId()).get());
+                            data = Map.ofEntries(
+                                    Map.entry("id", editedLecture.getId()),
+                                    Map.entry("day", editedLecture.getCourseScheduleId().getDay()),
+                                    Map.entry("scheduleId", editedLecture.getCourseScheduleId().getScheduleId()),
+                                    Map.entry("timeStart", editedLecture.getCourseScheduleId().getScheduleId().getTimeStart()),
+                                    Map.entry("timeEnd", scheduleService.resolveTimeEnd(
+                                            scheduleService.findAllScheduleSortedByTimeStart(),
+                                            scheduleService.buildScheduleOrderIndex(scheduleService.findAllScheduleSortedByTimeStart()),
+                                            editedLecture.getCourseScheduleId().getScheduleId(),
+                                            editedLecture.getCourseScheduleId().getSksCount(),
+                                            editedLecture.getCourseScheduleId().getIsLab())),
+                                    Map.entry("ruangan", editedLecture.getCourseScheduleId().getRoomId().getName()),
+                                    Map.entry("ruanganId", editedLecture.getCourseScheduleId().getRoomId().getId()),
+                                    Map.entry("sksCount", editedLecture.getCourseScheduleId().getSksCount()));
+                        }
+                        
+                    } else {
+                        httpCode = HTTPCode.NOT_FOUND;
+                        data = new ErrorMessage(httpCode, "Lecture Not Found");
+                    }
+                } else {
+                    httpCode = HTTPCode.FORBIDDEN;
+                    data = new ErrorMessage(httpCode, "Access Denied");
+                }
+            } else {
+                httpCode = HTTPCode.UNAUTHORIZED;
+                data = new ErrorMessage(httpCode, "Authentication Failed");
+            }
+        } catch (Exception e) {
+            httpCode = HTTPCode.INTERNAL_SERVER_ERROR;
+            data = new ErrorMessage(httpCode, e.getMessage());
+        }
+
+        return ResponseEntity
+                .status(httpCode.getStatus())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(data);
+    }
+
+    @SuccessExample(value = "{\"isGenerating\":true,\"isOdd\":true,\"academicYear\":2026}")
+    @ErrorExample(code = "404", name = "not-found", message = "Lecture Not Found")
+    @PutMapping("/lecture/{lectureId}/merge")
+    public ResponseEntity<Object> editLectureMerge(HttpServletRequest request, @RequestBody LectureDTO lectureDTO, @PathVariable String lectureId) {
+        String sessionToken = request.getHeader("Token");
+        HTTPCode httpCode = HTTPCode.OK;
+        try {
+            Optional<Session> sessionOpt = authService.findSessionBySessionToken(sessionToken);
+            if (sessionOpt.isPresent()) {
+                Session session = sessionOpt.get();
+                User user = session.getUserId();
+                if (authService.isSuperAdmin(user) || authService.isBaaAdmin(user) || authService.isProdiAdmin(user) || authService.isNtHumAdmin(user)) {
+                    lectureDTO.checkDTO();
+                    Optional<Lecture> lectureOpt = timelineService.findLectureById(lectureId);
+                    if (lectureOpt.isPresent()) {
+                        Lecture lecture = lectureOpt.get();
+                        CourseSchedule courseSchedule = lecture.getCourseScheduleId();
+                        if (authService.isProdiAdmin(user) && !courseSchedule.getCourseId().getCategoryId().equals(user.getProdiId())) {
+                            httpCode = HTTPCode.FORBIDDEN;
+                            data = new ErrorMessage(httpCode, "Access Denied");
+                        } else if (authService.isNtHumAdmin(user) && !(courseSchedule.getCourseId().getCategoryId().getName().equals("Entrepreneurship") || courseSchedule.getCourseId().getCategoryId().getName().equals("Umum"))) {
+                            httpCode = HTTPCode.FORBIDDEN;
+                            data = new ErrorMessage(httpCode, "Access Denied");
+                        } else {
+                            Lecture editedLecture = timelineService.editLecture(lecture, lectureDTO,
+                                    roomService.findRoomById(lectureDTO.getRoomId()).get(),
+                                    lecturerService.findLecturerById(lectureDTO.getLecturerId()).get(),
+                                    scheduleService.findScheduleById(lectureDTO.getScheduleId()).get());
+                            editedLecture = timelineService.mergeLectures(editedLecture, lectureDTO.getLectureMergeIds());
+                            data = Map.ofEntries(
+                                    Map.entry("id", editedLecture.getId()),
+                                    Map.entry("day", editedLecture.getCourseScheduleId().getDay()),
+                                    Map.entry("scheduleId", editedLecture.getCourseScheduleId().getScheduleId()),
+                                    Map.entry("timeStart", editedLecture.getCourseScheduleId().getScheduleId().getTimeStart()),
+                                    Map.entry("timeEnd", scheduleService.resolveTimeEnd(
+                                            scheduleService.findAllScheduleSortedByTimeStart(),
+                                            scheduleService.buildScheduleOrderIndex(scheduleService.findAllScheduleSortedByTimeStart()),
+                                            editedLecture.getCourseScheduleId().getScheduleId(),
+                                            editedLecture.getCourseScheduleId().getSksCount(),
+                                            editedLecture.getCourseScheduleId().getIsLab())),
+                                    Map.entry("ruangan", editedLecture.getCourseScheduleId().getRoomId().getName()),
+                                    Map.entry("ruanganId", editedLecture.getCourseScheduleId().getRoomId().getId()),
+                                    Map.entry("sksCount", editedLecture.getCourseScheduleId().getSksCount()));
+                        }
+                        
+                    } else {
+                        httpCode = HTTPCode.NOT_FOUND;
+                        data = new ErrorMessage(httpCode, "Lecture Not Found");
+                    }
+                } else {
+                    httpCode = HTTPCode.FORBIDDEN;
+                    data = new ErrorMessage(httpCode, "Access Denied");
+                }
+            } else {
+                httpCode = HTTPCode.UNAUTHORIZED;
+                data = new ErrorMessage(httpCode, "Authentication Failed");
+            }
+        } catch (Exception e) {
+            httpCode = HTTPCode.INTERNAL_SERVER_ERROR;
+            data = new ErrorMessage(httpCode, e.getMessage());
+        }
+
+        return ResponseEntity
+                .status(httpCode.getStatus())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(data);
+    }
+
+    @SuccessExample(value = "{\"isGenerating\":true,\"isOdd\":true,\"academicYear\":2026}")
+    @ErrorExample(code = "404", name = "not-found", message = "Lecture Not Found")
+    @PutMapping("/lecture/{lectureId}/split")
+    public ResponseEntity<Object> editLectureSplit(HttpServletRequest request, @RequestBody LectureDTO lectureDTO, @PathVariable String lectureId) {
+        String sessionToken = request.getHeader("Token");
+        HTTPCode httpCode = HTTPCode.OK;
+        try {
+            Optional<Session> sessionOpt = authService.findSessionBySessionToken(sessionToken);
+            if (sessionOpt.isPresent()) {
+                Session session = sessionOpt.get();
+                User user = session.getUserId();
+                if (authService.isSuperAdmin(user) || authService.isBaaAdmin(user) || authService.isProdiAdmin(user) || authService.isNtHumAdmin(user)) {
+                    lectureDTO.checkDTO();
+                    Optional<Lecture> lectureOpt = timelineService.findLectureById(lectureId);
+                    if (lectureOpt.isPresent()) {
+                        Lecture lecture = lectureOpt.get();
+                        CourseSchedule courseSchedule = lecture.getCourseScheduleId();
+                        if (authService.isProdiAdmin(user) && !courseSchedule.getCourseId().getCategoryId().equals(user.getProdiId())) {
+                            httpCode = HTTPCode.FORBIDDEN;
+                            data = new ErrorMessage(httpCode, "Access Denied");
+                        } else if (authService.isNtHumAdmin(user) && !(courseSchedule.getCourseId().getCategoryId().getName().equals("Entrepreneurship") || courseSchedule.getCourseId().getCategoryId().getName().equals("Umum"))) {
+                            httpCode = HTTPCode.FORBIDDEN;
+                            data = new ErrorMessage(httpCode, "Access Denied");
+                        } else {
+                            Lecture editedLecture = timelineService.editLecture(lecture, lectureDTO,
+                                    roomService.findRoomById(lectureDTO.getRoomId()).get(),
+                                    lecturerService.findLecturerById(lectureDTO.getLecturerId()).get(),
+                                    scheduleService.findScheduleById(lectureDTO.getScheduleId()).get());
+                            editedLecture = timelineService.splitLectures(editedLecture, lectureDTO.getLectureSplitDatas());
+                            data = Map.ofEntries(
+                                    Map.entry("id", editedLecture.getId()),
+                                    Map.entry("day", editedLecture.getCourseScheduleId().getDay()),
+                                    Map.entry("scheduleId", editedLecture.getCourseScheduleId().getScheduleId()),
+                                    Map.entry("timeStart", editedLecture.getCourseScheduleId().getScheduleId().getTimeStart()),
+                                    Map.entry("timeEnd", scheduleService.resolveTimeEnd(
+                                            scheduleService.findAllScheduleSortedByTimeStart(),
+                                            scheduleService.buildScheduleOrderIndex(scheduleService.findAllScheduleSortedByTimeStart()),
+                                            editedLecture.getCourseScheduleId().getScheduleId(),
+                                            editedLecture.getCourseScheduleId().getSksCount(),
+                                            editedLecture.getCourseScheduleId().getIsLab())),
+                                    Map.entry("ruangan", editedLecture.getCourseScheduleId().getRoomId().getName()),
+                                    Map.entry("ruanganId", editedLecture.getCourseScheduleId().getRoomId().getId()),
+                                    Map.entry("sksCount", editedLecture.getCourseScheduleId().getSksCount()));
+                        }
+                        
+                    } else {
+                        httpCode = HTTPCode.NOT_FOUND;
+                        data = new ErrorMessage(httpCode, "Lecture Not Found");
+                    }
+                } else {
+                    httpCode = HTTPCode.FORBIDDEN;
+                    data = new ErrorMessage(httpCode, "Access Denied");
+                }
+            } else {
+                httpCode = HTTPCode.UNAUTHORIZED;
+                data = new ErrorMessage(httpCode, "Authentication Failed");
             }
         } catch (Exception e) {
             httpCode = HTTPCode.INTERNAL_SERVER_ERROR;
