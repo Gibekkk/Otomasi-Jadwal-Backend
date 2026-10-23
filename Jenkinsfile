@@ -8,7 +8,7 @@ pipeline {
     environment {
         IMAGE_NAME = 'jadwal-api'
         IMAGE_TAG  = "${env.BUILD_NUMBER}"
-        DEPLOY_DIR = '/home/bob9/jadwal/jadwal-backend'
+        DEPLOY_DIR = '/home/imt_ucm/jadwal/jadwal-backend'
         HOST_IP    = 'host.docker.internal'
         HOST_USER  = 'root'
         IMAGE_TAR  = "${IMAGE_NAME}-${IMAGE_TAG}.tar.gz"
