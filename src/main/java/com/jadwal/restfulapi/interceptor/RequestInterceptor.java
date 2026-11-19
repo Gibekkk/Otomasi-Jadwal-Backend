@@ -46,8 +46,11 @@ public class RequestInterceptor implements HandlerInterceptor {
             if (hm.getBeanType().equals(UserController.class)) {
                 return true;
             }
+            // Callback dari startgenerate-service justru harus lolos SAAT
+            // generate berjalan -- merekalah yang melepas lock-nya.
             if (hm.getBeanType().equals(TimelineController.class)
-                    && hm.getMethod().getName().equals("generateComplete")) {
+                    && (hm.getMethod().getName().equals("generateComplete")
+                            || hm.getMethod().getName().equals("stopGenerate"))) {
                 return true;
             }
         }

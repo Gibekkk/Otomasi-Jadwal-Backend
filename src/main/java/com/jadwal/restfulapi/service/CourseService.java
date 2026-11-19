@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.time.LocalDateTime;
 
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -72,10 +73,15 @@ public class CourseService {
                 .toList();
     }
 
+    /**
+     * Mata kuliah yang terlihat Prodi Admin: milik prodinya ATAU interdisiplin -- sama dengan
+     * findCourseByCategoryAndInterdiscipline (dulu "DAN", sehingga mata kuliah prodi sendiri yang
+     * bukan interdisiplin muncul di daftar tetapi 404 saat dibuka).
+     */
     public Optional<Course> findCourseByIdAndCategoryAndInterdiscipline(String id, Category category) {
-        // Otomatis terfilter karena memanggil findCourseByIdAndCategory yang sudah kita update
-        return findCourseByIdAndCategory(id, category)
-                .filter(course -> course.getIsInterdiscipline());
+        return findCourseById(id)
+                .filter(course -> Boolean.TRUE.equals(course.getIsInterdiscipline())
+                        || (category != null && course.getCategoryId().getId().equals(category.getId())));
     }
 
     public List<Course> findCourseByCategoryAndInterdiscipline(Category category) {
@@ -122,7 +128,8 @@ public class CourseService {
         Course savedCourse = courseRepository.save(course);
 
         for (Specialization specialization : specializations) {
-            courseSpecializationRepository.save(new CourseSpecialization(null, savedCourse, specialization));
+            savedCourse.getCourseSpecializations()
+                    .add(courseSpecializationRepository.save(new CourseSpecialization(null, savedCourse, specialization)));
         }
 
         return savedCourse;
@@ -142,9 +149,15 @@ public class CourseService {
         editedCourse.setUpdatedAt(LocalDateTime.now());
         Course savedCourse = courseRepository.save(editedCourse);
 
+        // Koleksi di memori disamakan dengan database. Harus di-load dulu: clear() pada koleksi lazy
+        // yang belum di-load hanya diantrekan Hibernate, lalu baris lama muncul lagi saat koleksi
+        // di-load dan penghapusannya dibatalkan (cascade) -- spesialisasi lama tidak pernah terhapus.
+        Hibernate.initialize(savedCourse.getCourseSpecializations());
+        savedCourse.getCourseSpecializations().clear();
         deleteCourseSpecializationsByCourse(savedCourse);
         for (Specialization specialization : specializations) {
-            courseSpecializationRepository.save(new CourseSpecialization(null, savedCourse, specialization));
+            savedCourse.getCourseSpecializations()
+                    .add(courseSpecializationRepository.save(new CourseSpecialization(null, savedCourse, specialization)));
         }
 
         return savedCourse;

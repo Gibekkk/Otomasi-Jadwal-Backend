@@ -1,5 +1,7 @@
 package com.jadwal.restfulapi.integration;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.junit.jupiter.api.AfterEach;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDateTime;
@@ -48,6 +50,9 @@ class CategoryLifecycleIntegrationTest {
     @Autowired
     private PasswordHasherMatcher passwordHasherMatcher;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private String baseUrl;
     private String rawPassword;
     private String username;
@@ -67,6 +72,16 @@ class CategoryLifecycleIntegrationTest {
         superAdmin.setCreatedAt(LocalDateTime.now());
         superAdmin.setUpdatedAt(LocalDateTime.now());
         userRepository.save(superAdmin);
+    }
+
+    /** Test HTTP sungguhan tidak bisa di-rollback: hapus data yang dibuat test ini. */
+    @AfterEach
+    void tearDown() {
+        String userIds = "(SELECT id FROM users WHERE username = ?)";
+        jdbcTemplate.update("DELETE FROM sessions WHERE user_id IN " + userIds, username);
+        jdbcTemplate.update("DELETE FROM categories WHERE created_by IN " + userIds + " OR edited_by IN " + userIds,
+                username, username);
+        jdbcTemplate.update("DELETE FROM users WHERE username = ?", username);
     }
 
     private String loginAndGetToken() {

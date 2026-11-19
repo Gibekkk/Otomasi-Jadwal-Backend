@@ -25,6 +25,7 @@ Backend REST API untuk sistem **Otomasi Penjadwalan Perkuliahan**: pengelolaan d
 - **Master data akademik**: Kategori mata kuliah, Mata Kuliah, Ruangan, Lab, Dosen, Spesialisasi, Program Studi (Prodi/SubMajor), dan User (admin).
 - **Autentikasi berbasis session token**: login menghasilkan token yang disimpan di database, dan dikirim ulang oleh client lewat header `Token` pada setiap request yang membutuhkan login.
 - **Generate jadwal otomatis (Timeline Generation)**: proses generate dipicu oleh admin, kemudian dieksekusi oleh service komputasi terpisah (lihat [Arsitektur & Catatan Penting](#arsitektur--catatan-penting)).
+- **Import / export XLSX & CSV** untuk tab Dosen, Mata Kuliah, Ruangan, Lab, Spesialisasi, dan Sub Major; Timeline bisa di-export (lihat [Import / export data](#import--export-data-xlsx--csv)).
 - **Realtime status generate** lewat WebSocket, sehingga client tahu kapan proses generate sedang berjalan/selesai tanpa perlu polling.
 - **Penyajian gambar** (foto dosen, dsb.) lewat endpoint dedicated berbasis path ter-enkode Base64.
 - **Push notification** via Firebase Cloud Messaging (opsional).
@@ -48,6 +49,7 @@ Backend REST API untuk sistem **Otomasi Penjadwalan Perkuliahan**: pengelolaan d
 | Push Notification | Firebase Admin SDK |
 | Email | Spring Mail (SMTP) |
 | Image processing | Thumbnailator |
+| Import / export | Apache POI (`poi-ooxml`, XLSX) + Apache Commons CSV |
 | Data dummy/testing | JavaFaker |
 | Monitoring | Spring Boot Actuator |
 | Container | Docker (multi-stage build) + Docker Compose |
@@ -110,10 +112,59 @@ Alurnya:
    ```
    Service ini dikelola dan di-deploy secara terpisah dari repository ini, dan harus dapat diakses dari jaringan yang sama dengan backend (mis. Docker network yang sama, dengan nama host `startgenerate-service`).
 3. Selama proses generate berjalan, `RequestInterceptor` memblokir semua request tulis (`POST`/`PUT`/`PATCH`/`DELETE`) selain ke `AuthController`, `UserController`, dan `timeline/generateComplete` — response `409 Conflict`.
-4. Setelah selesai, service eksternal memanggil balik `POST /api/v1/timeline/generateComplete` dengan body berisi `secretKey` untuk menandai proses selesai dan membuka kembali lock tulis.
+4. Setelah selesai, service eksternal memanggil balik `POST /api/v1/timeline/generateComplete` dengan body berisi `secretKey` untuk menandai proses selesai dan membuka kembali lock tulis. Kalau generate **gagal**, service eksternal memanggil `POST /api/v1/timeline/stopGenerate` (body JSON berisi `secretKey` dan `error`). Kedua endpoint ini dikecualikan dari lock tulis.
+   - Selama generate berjalan, `GET /timeline/lectures` tetap menampilkan timeline **sebelumnya**.
+   - Kalau generate gagal, atau selesai tetapi tidak ada satu pun jadwal yang tersimpan, timeline sebelumnya dikembalikan (bukan diganti timeline kosong). Status WebSocket menyertakan field `message` berisi alasannya.
+   - Jaring pengaman: kalau callback dari service eksternal tidak pernah sampai (service mati, error, timeout 30 menit), backend tetap melepas lock begitu HTTP call ke `startGenerate` selesai, supaya sistem tidak terkunci selamanya.
 5. Perubahan status generate (`isGenerating`, `isOdd`, `academicYear`) di-broadcast realtime ke seluruh client yang terhubung ke WebSocket `/status`.
 
-> Tanpa service eksternal tersebut berjalan, seluruh endpoint CRUD lain tetap berfungsi normal; hanya proses generate yang tidak akan pernah mencapai status selesai secara otomatis. Endpoint `GET /api/v1/timeline/toggleGenerate` disediakan untuk keperluan testing lokal saja dan **tidak untuk digunakan di production**.
+> Tanpa service eksternal tersebut berjalan, seluruh endpoint CRUD lain tetap berfungsi normal; `POST /generate` akan langsung gagal dan lock tulis dilepas kembali.
+
+**Backend restart saat generate berjalan:** saat startup, kalau `is_generating` masih `true`, backend menunggu callback generator maksimal 35 menit; kalau tidak datang, lock dilepas dan timeline lama dikembalikan (`FreeTableService.recoverInterruptedGeneration`). `POST /generate` juga menolak `academicYear` di luar 2000–2100.
+
+### Seeder saat startup (`DataSeeder`)
+
+Dijalankan setiap aplikasi start dan aman diulang (idempotent):
+
+- **Slot jadwal** 07:30–16:40 (50 menit) dan baris status generate (`free_tables`).
+- **Super Admin pertama** — hanya kalau belum ada Super Admin aktif (lihat [Autentikasi untuk Mencoba API](#autentikasi-untuk-mencoba-api)).
+- **Kategori tetap `Entrepreneurship` dan `Umum`** — selalu ada, aktif, dan bukan prodi (`isProdi = false`). Kategori ini dipakai untuk akses NTHUM Admin (dicocokkan berdasarkan nama), jadi tidak bisa di-rename atau dihapus lewat API. Baris lama dengan ejaan `Enterpreneurship` otomatis diganti namanya (id dan relasinya tetap).
+
+### Pengaman bentrok timeline
+
+Sesi lab tersimpan sebagai **1 slot** (`sks_count = 1`, sama seperti yang dibooking generator) tetapi ditampilkan dan dihitung sebagai **3 slot** (`sks_count + 2`, lihat `ScheduleService.occupiedSlotCount`). Dua sesi bentrok kalau harinya sama, rentang slotnya beririsan, dan memakai ruangan yang sama atau dosen utama yang sama.
+
+- Edit / merge / split yang menimbulkan bentrok baru ditolak dengan `409 Conflict` beserta penjelasannya.
+- Bentrok yang sudah ada (mis. hasil generator yang hanya membooking 1 slot untuk lab) bisa dilihat di `GET /api/v1/timeline/conflicts`, dan tiap entry di `GET /api/v1/timeline/lectures` punya flag `hasConflict`.
+- Lab yang ditaruh generator di 2 slot terakhir (sehingga 3 slotnya melewati akhir hari) **tidak** membuat timeline gagal dimuat: jam selesainya dipotong ke slot terakhir, ditandai `hasConflict`, dan muncul di `/conflicts` dengan `type: "OVERFLOW"`. Edit ke posisi yang tetap melewati akhir hari ditolak (`400`).
+- Edit / merge / split dijalankan satu per satu (lock di `TimelineController`, data dibaca ulang di dalam lock), supaya dua admin yang menyimpan bersamaan tidak sama-sama lolos cek bentrok. Asumsinya backend berjalan sebagai **satu instance**.
+
+### Import / export data (XLSX & CSV)
+
+`DataTransferController` (`/api/v1/data/{type}`) + package `transfer/`. Satu kelas `*Transfer` per tab; `TabularFileCodec` membaca/menulis file.
+
+| Type | Export | Import |
+|---|---|---|
+| `room` | semua user yang login | Super Admin, PM Admin |
+| `lab` | Super Admin, PM Admin, BAA Admin | Super Admin, BAA Admin (sama dengan `POST /lab`) |
+| `specialization` | Super, BAA, Prodi, PM, NTHUM | Super, BAA, Prodi, NTHUM |
+| `submajor` | Prodi Admin (prodinya sendiri) | Prodi Admin (prodinya sendiri) |
+| `course` | sama dengan `GET /course` per role | Super, BAA, Prodi (prodinya sendiri), NTHUM (Umum / Entrepreneurship) |
+| `lecturer` | sama dengan `GET /lecturer` per role | Super, Prodi (prodinya sendiri), NTHUM (Umum / Entrepreneurship) |
+| `timeline` | semua user yang login | — (export saja) |
+
+User dan kategori/prodi sengaja tidak punya import/export (`404`).
+
+Aturan import:
+
+- **All-or-nothing**: semua baris divalidasi dulu; kalau ada satu saja yang salah, tidak ada yang disimpan dan response `400` berisi `errors: [{row, message}]` dengan nomor baris seperti di Excel.
+- Baris dicocokkan lewat kolom **ID** (terisi saat export), atau lewat **Name** (tanpa peduli huruf besar) kalau ID kosong. Cocok = update, tidak cocok = data baru. **Tidak pernah menghapus** data yang tidak ada di file. Nama dosen tidak unik, jadi dua dosen bernama sama harus dibedakan dengan ID.
+- Kolom yang **tidak ada** di file = nilai lama dipertahankan. Kolom daftar / referensi (Specializations, Lab Type, Sub Major, hari ketersediaan) yang **kosong** = dikosongkan.
+- Baris yang menunjuk data di luar wewenang user (mis. mata kuliah interdisiplin prodi lain yang ikut ter-export) **dilewati** dan dilaporkan di `skipped`, bukan error.
+- Ketersediaan DLB dosen: satu kolom per hari (`Monday` … `Friday`) berisi rentang jam, mis. `07:30-09:10; 13:00-14:40`; batas rentang harus pas dengan jam mulai / selesai slot.
+- CSV dibaca dengan deteksi pemisah `,` / `;` / tab (Excel berlocale Indonesia memakai `;`) dan encoding UTF-8 / Windows-1252. CSV hasil export memakai UTF-8 + BOM, dan teks berawalan `= + - @` diberi `'` supaya tidak dijalankan sebagai formula.
+- Template (`GET /template`) berisi header saja; versi XLSX punya sheet **Guide** yang menjelaskan tiap kolom.
+- Import ikut terkunci (`409`) saat generate berjalan, sama seperti endpoint tulis lain. Maksimal 5000 baris, file maks 10 MB.
 
 ### Firebase bersifat opsional
 
@@ -142,7 +193,8 @@ Seluruh endpoint menggunakan prefix `${storage.api-prefix}`, default-nya **`/api
 | Prodi | `/api/v1/prodi` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | SubMajor (BAA, lintas prodi) | `/api/v1/all/submajor` | `GET /{prodiId}`, `GET /{prodiId}/{id}`, `POST /{prodiId}`, `PUT /{prodiId}/{id}`, `DELETE /{prodiId}/{id}` |
 | SubMajor (Prodi Admin) | `/api/v1/prodiAdmin/submajor` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
-| Timeline / Generate | `/api/v1/timeline` | `GET /lectures`, `GET /schedules`, `GET /status`, `POST /generate`, `POST /generateComplete`, `GET /toggleGenerate` (testing) |
+| Timeline / Generate | `/api/v1/timeline` | `GET /lectures`, `GET /lectures/{id}`, `GET /lectures/{id}/splits`, `GET /conflicts`, `GET /schedules`, `GET /status`, `PUT /lecture/{id}`, `PUT /lecture/{id}/merge`, `PUT /lecture/{id}/split`, `POST /generate`, `POST /generateComplete`, `POST /stopGenerate` |
+| Import / Export | `/api/v1/data` | `GET /{type}/export?format=xlsx\|csv`, `GET /{type}/template?format=xlsx\|csv`, `POST /{type}/import` (multipart `file`) |
 | Images | `/api/v1/images` | `GET /**` |
 | WebSocket | `/status` | Broadcast status generate secara realtime |
 
@@ -296,7 +348,7 @@ File `.env` harus berada di direktori kerja saat menjalankan `java -jar` (umumny
    ```
 3. Di Swagger UI, klik **Authorize** lalu masukkan token (skema keamanan `TokenAuth`, dikirim sebagai header `Token`, bukan `Authorization: Bearer`).
 
-> Saat ini belum tersedia endpoint registrasi maupun seeder untuk akun Super Admin pertama — lihat [Roadmap](#roadmap). Akun awal perlu dibuat langsung di database.
+> Kalau database belum punya Super Admin aktif, seeder otomatis membuat akun `superadmin` dengan password **sementara** `superadmin`. **Segera ganti password-nya** setelah login pertama (`PUT /api/v1/user/{id}`). Seeder tidak pernah mengubah akun Super Admin yang sudah ada.
 
 ---
 
@@ -306,12 +358,31 @@ File `.env` harus berada di direktori kerja saat menjalankan `java -jar` (umumny
 ./mvnw test
 ```
 
-Cakupan test:
-- **Unit test** (`dto`, `util`, `service`) — mis. `AuthServiceTest`, `CategoryServiceTest`, `RoomServiceTest`, `LoginDTOTest`.
-- **Feature test** (`feature/`) — mis. `AuthControllerFeatureTest`, `CategoryControllerFeatureTest`, `RoomControllerFeatureTest`.
-- **Integration test** (`integration/`) — mis. `CategoryLifecycleIntegrationTest`, `RoomLifecycleIntegrationTest`.
+Cakupan test (305 test):
 
-Seluruh test berjalan di atas database **H2 in-memory** (`src/test/resources/application.properties`), sehingga tidak memerlukan koneksi MariaDB.
+| Jenis | Folder | Isi |
+|---|---|---|
+| Unit | `dto/` | Validasi semua DTO (user, course, lecturer, nama, timeline, login, room, category) |
+| Unit | `service/` | Auth (termasuk sesi user terhapus), User, Course, Category, Room, Specialization, `ScheduleService` (hitungan slot, lab = 3 slot), `TimelineConflictService` (bentrok & overflow), `FreeTableService` (state machine generate, recovery setelah restart) |
+| Unit | `transfer/` | Pembaca/penulis XLSX & CSV, parsing nilai sel, pencocokan ID/nama, rentang jam DLB |
+| Unit | `util/`, `controller/` | `FixedCategory`, `HTTPCode`, password hasher, error page JSON |
+| Feature (MockMvc) | `feature/` | Semua controller: Auth, User, Category, Prodi, Sub Major (2 endpoint), Course, Lecturer, Room, Lab, Specialization, Image (keamanan path), Timeline baca / edit / merge / split / generate, import-export, lock tulis saat generate |
+| Integration (HTTP sungguhan) | `integration/` | Siklus hidup Category & Room lewat server sungguhan |
+| Smoke | `JadwalApplicationTests` | Context start, slot jadwal & free_tables ter-seed, handler import/export terdaftar |
+
+Menulis test baru:
+
+- Feature test cukup `extends FeatureTestSupport` (`support/`): transaksi di-rollback per test, helper `getAs / postAs / putAs / patchAs / deleteAs(token, url, body)` yang flush + clear persistence context sebelum & sesudah request (assertion membaca isi database sungguhan).
+- Data dibuat lewat bean `TestData` (`@Autowired TestData data`): user + token, kategori/prodi, kategori tetap, course, lecturer, room, lab, spesialisasi, sub major, sesi timeline, `activateTimeline`, `setGenerating`.
+- Test yang tidak transaksional (integration, `TimelineGenerationFeatureTest`) wajib membersihkan datanya sendiri di `@AfterEach`.
+
+Seluruh test berjalan di atas database **H2 in-memory** (`src/test/resources/application.properties`), sehingga tidak memerlukan koneksi MariaDB. Setiap Spring context mendapat database sendiri (`jdbc:h2:mem:testdb-${random.uuid}`), jadi context yang dibuat belakangan (mis. dengan `@MockBean`) tidak men-drop schema context lain.
+
+Tanpa JDK lokal, test bisa dijalankan dengan image Maven yang sama dengan `Dockerfile`:
+
+```bash
+docker run --rm -v "$PWD":/app -w /app maven:3.9.6-eclipse-temurin-17 mvn -B test
+```
 
 ---
 
@@ -323,7 +394,7 @@ Pipeline (`Jenkinsfile`) menjalankan tahapan: **Checkout → Test (`mvn test`) �
 
 ## Roadmap
 
-- [ ] Seeder otomatis untuk membuat akun **Super Admin pertama** saat aplikasi pertama kali dijalankan.
+- [x] Seeder otomatis untuk membuat akun **Super Admin pertama** saat aplikasi pertama kali dijalankan.
 - [ ] Dokumentasi/setup terpisah untuk service komputasi penjadwalan (`startgenerate-service`).
 
 ---

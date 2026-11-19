@@ -1,9 +1,11 @@
 package com.jadwal.restfulapi.service;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.time.LocalDateTime;
 
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,9 +50,11 @@ public class LecturerService {
                 .filter(lecturer -> lecturer.getCategoryId().equals(category));
     }
 
+    /** Dosen yang terlihat Prodi Admin: milik prodinya ATAU interdisiplin (sama dengan daftar). */
     public Optional<Lecturer> findLecturerByIdAndCategoryAndInterdiscipline(String id, Category category) {
-        return findLecturerByIdAndCategory(id, category)
-                .filter(lecturer -> lecturer.getIsInterdiscipline());
+        return findLecturerById(id)
+                .filter(lecturer -> Boolean.TRUE.equals(lecturer.getIsInterdiscipline())
+                        || (category != null && lecturer.getCategoryId().getId().equals(category.getId())));
     }
 
     public List<Lecturer> findLecturerByCategoryAndInterdiscipline(Category category) {
@@ -103,18 +107,8 @@ public class LecturerService {
         lecturer.setCreatedAt(LocalDateTime.now());
         lecturer.setUpdatedAt(LocalDateTime.now());
         Lecturer savedLecturer = lecturerRepository.save(lecturer);
-
-        for (Specialization specialization : specializations) {
-            lecturerSpecializationRepository.save(new LecturerSpecialization(null, savedLecturer, specialization));
-        }
-
-        for (LecturerScheduleWrapper scheduleWrapper : schedules) {
-            LecturerSchedule lecturerSchedule = lecturerScheduleRepository.save(new LecturerSchedule(null, savedLecturer, scheduleWrapper.getDay(), null));
-            for (Schedule schedule : scheduleWrapper.getSchedules()) {
-                lecturerScheduleTimeRepository.save(new LecturerScheduleTime(null, lecturerSchedule, schedule));
-            }
-        }
-
+        addSpecializations(savedLecturer, specializations);
+        addSchedules(savedLecturer, schedules);
         return savedLecturer;
     }
 
@@ -131,10 +125,11 @@ public class LecturerService {
         editedLecturer.setUpdatedAt(LocalDateTime.now());
         Lecturer savedLecturer = lecturerRepository.save(editedLecturer);
 
+        // Koleksi di memori disamakan dengan database (load dulu, lihat CourseService.editCourse).
+        Hibernate.initialize(savedLecturer.getLecturerSpecializations());
+        savedLecturer.getLecturerSpecializations().clear();
         deleteLecturerSpecializationsByLecturer(savedLecturer);
-        for (Specialization specialization : specializations) {
-            lecturerSpecializationRepository.save(new LecturerSpecialization(null, savedLecturer, specialization));
-        }
+        addSpecializations(savedLecturer, specializations);
         
         for (LecturerSchedule lecturerSchedule : savedLecturer.getLecturerSchedules()) {
             deleteLecturerScheduleTimesByLecturerSchedule(lecturerSchedule);
@@ -145,16 +140,33 @@ public class LecturerService {
             savedLecturer.getLecturerSchedules().clear();
         }
 
-        for (LecturerScheduleWrapper scheduleWrapper : schedules) {
-            if (scheduleWrapper.getSchedules().size() > 0){
-                LecturerSchedule lecturerSchedule = lecturerScheduleRepository.save(new LecturerSchedule(null, savedLecturer, scheduleWrapper.getDay(), null));
-                for (Schedule schedule : scheduleWrapper.getSchedules()) {
-                    lecturerScheduleTimeRepository.save(new LecturerScheduleTime(null, lecturerSchedule, schedule));
-                }
-            }
-        }
-        
+        addSchedules(savedLecturer, schedules);
         return savedLecturer;
+    }
+
+    private void addSpecializations(Lecturer lecturer, List<Specialization> specializations) {
+        for (Specialization specialization : specializations) {
+            lecturer.getLecturerSpecializations()
+                    .add(lecturerSpecializationRepository.save(new LecturerSpecialization(null, lecturer, specialization)));
+        }
+    }
+
+    /**
+     * Hari tanpa slot dilewati (dulu createLecturer tetap membuat baris hari kosong, sehingga dosen
+     * tanpa jam tersedia tercatat sebagai DLB). Entity baru ikut dimasukkan ke koleksi lecturer.
+     */
+    private void addSchedules(Lecturer lecturer, List<LecturerScheduleWrapper> schedules) {
+        for (LecturerScheduleWrapper scheduleWrapper : schedules) {
+            if (scheduleWrapper.getSchedules().isEmpty())
+                continue;
+            LecturerSchedule lecturerSchedule = lecturerScheduleRepository
+                    .save(new LecturerSchedule(null, lecturer, scheduleWrapper.getDay(), new HashSet<>()));
+            for (Schedule schedule : scheduleWrapper.getSchedules()) {
+                lecturerSchedule.getLecturerScheduleTimes()
+                        .add(lecturerScheduleTimeRepository.save(new LecturerScheduleTime(null, lecturerSchedule, schedule)));
+            }
+            lecturer.getLecturerSchedules().add(lecturerSchedule);
+        }
     }
 
     public void deleteLecturerSpecializationsByLecturer(Lecturer lecturer) {

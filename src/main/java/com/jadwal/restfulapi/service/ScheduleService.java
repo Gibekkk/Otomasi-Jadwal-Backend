@@ -58,6 +58,19 @@ public class ScheduleService {
     }
 
     /**
+     * Sesi lab disimpan sebagai 1 slot (sks_count = 1, begitu juga yang
+     * dibooking generator), tetapi secara nyata berlangsung 3 slot. Jumlah
+     * slot yang BENAR-BENAR terpakai = sks_count + LAB_EXTRA_SLOTS untuk lab.
+     * Dipakai baik untuk menghitung jam selesai maupun untuk pengecekan
+     * bentrok (TimelineConflictService), supaya keduanya selalu sama.
+     */
+    public static final int LAB_EXTRA_SLOTS = 2;
+
+    public static int occupiedSlotCount(int sksCount, Boolean isLab) {
+        return Boolean.TRUE.equals(isLab) ? sksCount + LAB_EXTRA_SLOTS : sksCount;
+    }
+
+    /**
      * Menentukan timeEnd suatu mata kuliah berdasarkan slot awalnya (startSchedule)
      * dan
      * berapa banyak slot yang dipakai (sksCount). Misal startSchedule ada di urutan
@@ -72,14 +85,33 @@ public class ScheduleService {
             throw new IllegalStateException("Schedule Slot Not Found: " + startSchedule.getId());
         }
 
-        if (isLab)
-            sksCount = sksCount + 2;
+        sksCount = occupiedSlotCount(sksCount, isLab);
         int endIndex = startIndex + sksCount - 1;
         if (endIndex >= sortedSchedules.size()) {
             throw new IllegalStateException(
                     "SKS Count (" + sksCount + ") Exceeds The Schedule Slots " + startSchedule.getTimeStart());
         }
 
+        return sortedSchedules.get(endIndex).getTimeEnd();
+    }
+
+    /**
+     * Versi resolveTimeEnd untuk TAMPILAN: tidak pernah melempar exception.
+     * Slot awal tidak dikenal -> null; sesi yang melewati slot terakhir (mis.
+     * lab yang oleh generator ditaruh di 2 slot terakhir, padahal lab = 3 slot)
+     * -> jam selesai slot terakhir. Sesi seperti itu ditandai bentrok oleh
+     * TimelineConflictService, jadi satu sesi bermasalah tidak membuat seluruh
+     * timeline gagal dimuat.
+     */
+    public LocalTime resolveDisplayTimeEnd(List<Schedule> sortedSchedules, Map<String, Integer> orderIndex,
+            Schedule startSchedule, int sksCount, Boolean isLab) {
+        if (startSchedule == null || sortedSchedules.isEmpty())
+            return null;
+        Integer startIndex = orderIndex.get(startSchedule.getId());
+        if (startIndex == null)
+            return null;
+        int slots = Math.max(occupiedSlotCount(sksCount, isLab), 1);
+        int endIndex = Math.min(startIndex + slots - 1, sortedSchedules.size() - 1);
         return sortedSchedules.get(endIndex).getTimeEnd();
     }
 

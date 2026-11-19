@@ -127,6 +127,9 @@ public class AuthService {
 
     public Boolean isSessionRoleValid(Session session) {
         User user = session.getUserId();
+        // User yang sudah dihapus (soft delete) tidak boleh tetap memakai token lamanya.
+        if (user == null || user.getDeletedAt() != null)
+            return false;
         return isSuperAdmin(user) || isProdiAdmin(user) || isBaaAdmin(user) || isNtHumAdmin(user) || isPmAdmin(user);
     }
 

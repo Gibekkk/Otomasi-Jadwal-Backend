@@ -24,7 +24,10 @@ public enum HTTPCode {
     FORBIDDEN(403, HttpStatus.FORBIDDEN, "Forbidden", "You do not have permission to access this resource"),
     NOT_FOUND(404, HttpStatus.NOT_FOUND, "Not Found", "The requested resource could not be found"),
     METHOD_NOT_ALLOWED(405, HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed", "Request method is not supported for the requested resource"),
+    NOT_ACCEPTABLE(406, HttpStatus.NOT_ACCEPTABLE, "Not Acceptable", "The requested response format is not available"),
     CONFLICT(409, HttpStatus.CONFLICT, "Conflict", "Request could not be processed because of conflict in the request"),
+    PAYLOAD_TOO_LARGE(413, HttpStatus.PAYLOAD_TOO_LARGE, "Payload Too Large", "The request body is larger than the server allows"),
+    UNSUPPORTED_MEDIA_TYPE(415, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "The request body format is not supported for this resource"),
     
     // Server error responses
     INTERNAL_SERVER_ERROR(500, HttpStatus.INTERNAL_SERVER_ERROR, "Internal Server Error", "An unexpected error occurred on the server"),

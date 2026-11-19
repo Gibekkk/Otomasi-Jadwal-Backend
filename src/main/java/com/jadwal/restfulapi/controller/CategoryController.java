@@ -19,6 +19,7 @@ import com.jadwal.restfulapi.annotation.NoAuth;
 import com.jadwal.restfulapi.service.AuthService;
 import com.jadwal.restfulapi.service.CategoryService;
 import com.jadwal.restfulapi.util.ErrorMessage;
+import com.jadwal.restfulapi.util.FixedCategory;
 import com.jadwal.restfulapi.util.HTTPCode;
 
 import com.jadwal.restfulapi.model.Session;
@@ -91,11 +92,13 @@ public class CategoryController {
                 if (authService.isSuperAdmin(user) || authService.isBaaAdmin(user) || authService.isProdiAdmin(user)
                         || authService.isNtHumAdmin(user)) {
                     List<Category> categories = categoryService.findAllCategory();
+                    // Hasil filter dulu tidak disimpan (stream().filter().toList() dibuang), sehingga
+                    // semua role melihat semua kategori.
                     if (authService.isProdiAdmin(user))
-                        categories.stream().filter(category -> category.equals(user.getProdiId())).toList();
+                        categories = categories.stream()
+                                .filter(category -> category.getId().equals(user.getProdiId().getId())).toList();
                     if (authService.isNtHumAdmin(user))
-                        categories.stream().filter(category -> category.getName().equals("Umum")
-                                || category.getName().equals("Entrepreneurship")).toList();
+                        categories = categories.stream().filter(FixedCategory::isFixed).toList();
                     ArrayList<Map<String, Object>> categoryList = new ArrayList<>();
                     for (Category category : categories) {
                         categoryList.add(Map.of(
@@ -208,6 +211,9 @@ public class CategoryController {
                     Optional<Category> categoryOpt = categoryService.findCategoryById(categoryId);
                     if (categoryOpt.isPresent()) {
                         Category c = categoryOpt.get();
+                        if (FixedCategory.isFixed(c))
+                            throw new IllegalArgumentException(
+                                    "Category " + c.getName() + " Is A Fixed Category And Cannot Be Deleted");
                         categoryService.deleteCategory(c);
                         data = Map.of(
                                 "message", "Category Deleted Successfully");
@@ -307,6 +313,10 @@ public class CategoryController {
                     Optional<Category> editedCategoryOpt = categoryService.findCategoryById(categoryId);
                     if (editedCategoryOpt.isPresent()) {
                         Category editedCategory = editedCategoryOpt.get();
+                        if (FixedCategory.isFixed(editedCategory)
+                                && !editedCategory.getName().equals(categoryDTO.getName()))
+                            throw new IllegalArgumentException("Category " + editedCategory.getName()
+                                    + " Is A Fixed Category And Cannot Be Renamed");
                         if (categoryService.isCategoryExistByNameAndIdIsNot(categoryDTO.getName(),
                                 editedCategory.getId()))
                             throw new IllegalArgumentException("Name Already Exist");

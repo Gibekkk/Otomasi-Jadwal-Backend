@@ -3,6 +3,7 @@ package com.jadwal.restfulapi.service;
 import java.util.Optional;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -101,7 +102,8 @@ public class RoomService {
         LabGroup savedLabGroup = labGroupRepository.save(labGroup);
 
         for (Specialization specialization : specializations) {
-            labSpecializationRepository.save(new LabSpecialization(null, savedLabGroup, specialization));
+            savedLabGroup.getLabSpecializations()
+                    .add(labSpecializationRepository.save(new LabSpecialization(null, savedLabGroup, specialization)));
         }
 
         return savedLabGroup;
@@ -114,9 +116,13 @@ public class RoomService {
         editedLabGroup.setEditedBy(user);
         LabGroup savedLabGroup = labGroupRepository.save(editedLabGroup);
 
+        // Koleksi di memori disamakan dengan database (load dulu, lihat CourseService.editCourse).
+        Hibernate.initialize(savedLabGroup.getLabSpecializations());
+        savedLabGroup.getLabSpecializations().clear();
         deleteLabSpecializationsByLab(savedLabGroup);
         for (Specialization specialization : specializations) {
-            labSpecializationRepository.save(new LabSpecialization(null, savedLabGroup, specialization));
+            savedLabGroup.getLabSpecializations()
+                    .add(labSpecializationRepository.save(new LabSpecialization(null, savedLabGroup, specialization)));
         }
 
         return savedLabGroup;

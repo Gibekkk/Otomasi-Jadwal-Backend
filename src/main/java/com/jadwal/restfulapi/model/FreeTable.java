@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.NoArgsConstructor;
@@ -35,5 +36,13 @@ public class FreeTable {
 
     @Column(name = "secret_key", nullable = true, length = 255)
     private String secretKey;
+
+    // Timeline yang aktif SEBELUM generate terakhir dimulai. Dipakai untuk
+    // tetap menampilkan timeline lama selama generate berjalan, dan untuk
+    // mengembalikannya kalau generate gagal / tidak menghasilkan jadwal.
+    // Di-null-kan lagi begitu generate selesai.
+    @ManyToOne
+    @JoinColumn(nullable = true, name = "previous_timeline_generation_id", referencedColumnName = "id", foreignKey = @ForeignKey(name = "fk_free_table_previous_timeline_generation_id"))
+    private TimelineGeneration previousTimelineGenerationId;
 
 }

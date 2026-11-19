@@ -98,7 +98,8 @@ public class CategoryService {
 
     public Category editCategory(Category editedCategory, CategoryDTO categoryDTO, User user) {
         editedCategory.setName(categoryDTO.getName());
-        editedCategory.setIsProdi(false);
+        // isProdi sengaja TIDAK diubah: dulu dipaksa false, sehingga mengedit prodi lewat
+        // PUT /category mengubahnya jadi kategori biasa dan semua Prodi Admin-nya terkunci.
         editedCategory.setEditedBy(user);
         editedCategory.setUpdatedAt(LocalDateTime.now());
         return categoryRepository.save(editedCategory);

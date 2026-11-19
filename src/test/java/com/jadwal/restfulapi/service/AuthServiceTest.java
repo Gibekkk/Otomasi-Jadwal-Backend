@@ -246,6 +246,20 @@ class AuthServiceTest {
         }
 
         @Test
+        @DisplayName("deletes and returns empty when the session's user has been (soft) deleted")
+        void deletesSessionOfDeletedUser() {
+            superAdmin.setDeletedAt(LocalDateTime.now());
+            Session session = new Session();
+            session.setId("deleted-user-token");
+            session.setUserId(superAdmin);
+            when(sessionRepository.findById("deleted-user-token")).thenReturn(Optional.of(session));
+
+            assertThat(authService.findSessionBySessionToken("deleted-user-token")).isEmpty();
+            verify(sessionRepository, times(1)).delete(session);
+            verify(sessionRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("returns empty when no session matches the token")
         void returnsEmptyWhenTokenUnknown() {
             when(sessionRepository.findById("unknown")).thenReturn(Optional.empty());

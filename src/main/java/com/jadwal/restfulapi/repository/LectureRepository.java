@@ -12,4 +12,5 @@ public interface LectureRepository extends JpaRepository<Lecture, String> {
     public List<Lecture> findAllByCourseScheduleId(CourseSchedule courseScheduleId);
     public List<Lecture> findAllByTimelineGenerationId(TimelineGeneration timelineGenerationId);
     public List<Lecture> findAllByTimelineGenerationIdAndIdNot(TimelineGeneration timelineGenerationId, String lectureId);
+    public long countByTimelineGenerationId_Id(String timelineGenerationId);
 }

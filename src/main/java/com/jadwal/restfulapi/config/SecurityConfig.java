@@ -43,7 +43,8 @@ public class SecurityConfig {
         config.setAllowedOriginPatterns(List.of("*")); // Izinkan semua origin (termasuk Expo)
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
-        config.setExposedHeaders(List.of("Authorization")); // Expose header JWT ke frontend
+        // Content-Disposition: supaya frontend bisa membaca nama file hasil export (/data/{type}/export).
+        config.setExposedHeaders(List.of("Authorization", "Content-Disposition"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L); // Cache preflight 1 jam
 

@@ -1,5 +1,9 @@
 package com.jadwal.restfulapi.integration;
 
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.junit.jupiter.api.AfterEach;
+import java.util.List;
+import java.util.ArrayList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDateTime;
@@ -46,11 +50,27 @@ class RoomLifecycleIntegrationTest {
     @Autowired
     private PasswordHasherMatcher passwordHasherMatcher;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private String baseUrl;
+    private final List<String> createdUsernames = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         baseUrl = "http://localhost:" + port + "/api/v1";
+    }
+
+    /** Test HTTP sungguhan tidak bisa di-rollback: hapus data yang dibuat test ini. */
+    @AfterEach
+    void tearDown() {
+        for (String username : createdUsernames) {
+            String userIds = "(SELECT id FROM users WHERE username = ?)";
+            jdbcTemplate.update("DELETE FROM sessions WHERE user_id IN " + userIds, username);
+            jdbcTemplate.update("DELETE FROM rooms WHERE created_by IN " + userIds + " OR edited_by IN " + userIds,
+                    username, username);
+            jdbcTemplate.update("DELETE FROM users WHERE username = ?", username);
+        }
     }
 
     private String loginAndGetToken(String username, String rawPassword) {
@@ -75,6 +95,7 @@ class RoomLifecycleIntegrationTest {
         user.setCreatedAt(LocalDateTime.now());
         user.setUpdatedAt(LocalDateTime.now());
         userRepository.save(user);
+        createdUsernames.add(username);
 
         return loginAndGetToken(username, rawPassword);
     }

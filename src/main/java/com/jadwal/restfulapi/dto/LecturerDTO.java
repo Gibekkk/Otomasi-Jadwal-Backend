@@ -33,6 +33,11 @@ public class LecturerDTO {
             throw new IllegalArgumentException("Category ID Cannot Be NULL");
         if (this.religion == null)
             throw new IllegalArgumentException("Religion Cannot Be NULL");
+        // Kolom NOT NULL di database: dulu nilai kosong baru gagal saat insert (500 berisi pesan SQL).
+        if (this.isMale == null)
+            throw new IllegalArgumentException("Is Male Cannot Be NULL");
+        if (this.isInterdiscipline == null)
+            this.isInterdiscipline = false;
         if (this.religion != null && !Religion.checkExist(this.religion))
             throw new IllegalArgumentException("Invalid Religion: " + this.religion);
     }

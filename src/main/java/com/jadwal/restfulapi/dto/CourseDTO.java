@@ -33,12 +33,21 @@ public class CourseDTO {
             throw new IllegalArgumentException("Name Cannot Be NULL");
         if (this.categoryId == null && !isProdiAdmin)
             throw new IllegalArgumentException("Category ID Cannot Be NULL");
-        if (this.sksCount == 0)
-            throw new IllegalArgumentException("SKS Count Cannot Be 0");
-        if (this.lecturerCount == 0)
-            throw new IllegalArgumentException("Lecturer Count Cannot Be 0");
+        // Batas sama dengan form frontend dan import XLSX/CSV. Dulu hanya "!= 0", sehingga angka
+        // negatif / terlalu besar ikut tersimpan.
+        if (this.sksCount < 1 || this.sksCount > 4)
+            throw new IllegalArgumentException("SKS Count Must Be Between 1 And 4");
+        if (this.lecturerCount < 1 || this.lecturerCount > 3)
+            throw new IllegalArgumentException("Lecturer Count Must Be Between 1 And 3");
         if (this.capacity < 5 || this.capacity > 300)
             throw new IllegalArgumentException("Capacity Must Be Between 5 And 300");
+        // Kolom NOT NULL di database: dulu nilai kosong baru gagal saat insert (500 berisi pesan SQL).
+        if (this.isOdd == null)
+            throw new IllegalArgumentException("Is Odd Cannot Be NULL");
+        if (this.isLab == null)
+            this.isLab = false;
+        if (this.isInterdiscipline == null)
+            this.isInterdiscipline = false;
     }
 
     public void checkLength() {

@@ -73,7 +73,8 @@ public class LabController {
             if (sessionOpt.isPresent()) {
                 Session session = sessionOpt.get();
                 User user = session.getUserId();
-                if (authService.isSuperAdmin(user) || authService.isPmAdmin(user)) {
+                // Baca lab: Super, PM (memilih lab type untuk ruangan) dan BAA (yang mengelola lab).
+                if (authService.isSuperAdmin(user) || authService.isPmAdmin(user) || authService.isBaaAdmin(user)) {
                     List<LabGroup> labGroups = roomService.findAllLabGroup();
                     ArrayList<Map<String, Object>> labGroupList = new ArrayList<>();
                     for (LabGroup labGroup : labGroups) {
@@ -121,7 +122,7 @@ public class LabController {
             if (sessionOpt.isPresent()) {
                 Session session = sessionOpt.get();
                 User user = session.getUserId();
-                if (authService.isSuperAdmin(user) || authService.isBaaAdmin(user)) {
+                if (authService.isSuperAdmin(user) || authService.isPmAdmin(user) || authService.isBaaAdmin(user)) {
                     Optional<LabGroup> labGroupOpt = roomService.findLabGroupById(labGroupId);
                     if (labGroupOpt.isPresent()) {
                         LabGroup labGroup = labGroupOpt.get();

@@ -67,7 +67,10 @@ public class UserService {
     public User editUser(User editedUser, UserDTO userDTO, Role role, Category prodi) {
         editedUser.setUsername(userDTO.getUsername());
         editedUser.setName(userDTO.getName());
-        editedUser.setPassword(passwordMaker.hashPassword(userDTO.getPassword()));
+        // Password opsional saat edit (sama seperti overload tanpa prodi); dulu selalu di-hash
+        // sehingga edit Prodi Admin tanpa password gagal "rawPassword cannot be null".
+        if (userDTO.getPassword() != null)
+            editedUser.setPassword(passwordMaker.hashPassword(userDTO.getPassword()));
         editedUser.setRole(role);
         editedUser.setProdiId(prodi);
         editedUser.setUpdatedAt(LocalDateTime.now());

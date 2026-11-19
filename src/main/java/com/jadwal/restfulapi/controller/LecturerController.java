@@ -269,7 +269,8 @@ public class LecturerController {
             if (sessionOpt.isPresent()) {
                 Session session = sessionOpt.get();
                 User user = session.getUserId();
-                if (authService.isSuperAdmin(user) || authService.isProdiAdmin(user)) {
+                // NTHUM ikut diizinkan: cabang NTHUM di bawah dulu tidak pernah tercapai.
+                if (authService.isSuperAdmin(user) || authService.isProdiAdmin(user) || authService.isNtHumAdmin(user)) {
                     Optional<Lecturer> lecturerOpt = Optional.empty();
                     if (authService.isSuperAdmin(user)) {
                         lecturerOpt = lecturerService.findLecturerById(lecturerId);

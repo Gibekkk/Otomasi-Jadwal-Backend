@@ -294,7 +294,9 @@ public class UserController {
                     Optional<User> editedUserOpt = userService.findUserById(userId);
                     if (editedUserOpt.isPresent()) {
                         User editedUser = editedUserOpt.get();
-                        if (authService.isExistByUsernameAndIdIsNot(editedUser.getUsername(), editedUser.getId()))
+                        // Cek username BARU (dulu yang dicek username lama, sehingga rename ke username
+                        // yang sudah dipakai lolos dan login kedua akun jadi rusak).
+                        if (authService.isExistByUsernameAndIdIsNot(userDTO.getUsername(), editedUser.getId()))
                             throw new IllegalArgumentException("Username Already Exist");
 
                         if (userDTO.getProdiId() == null) {
