@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -66,6 +67,9 @@ public class FreeTableService {
 
     @Autowired
     private StatusHandler statusHandler;
+
+    @Autowired
+    private GenerationDiagnosticService generationDiagnosticService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -205,7 +209,7 @@ public class FreeTableService {
         boolean keepNewTimeline = reportedSuccess;
         if (reportedSuccess && lectureRepository.countByTimelineGenerationId_Id(timelineGenerationId) == 0) {
             keepNewTimeline = false;
-            message = MESSAGE_GENERATION_EMPTY;
+            message = describeEmptyGeneration(timelineGenerationId);
         }
         if (!keepNewTimeline && previous != null)
             freeTable.setTimelineGenerationId(previous);
@@ -214,6 +218,23 @@ public class FreeTableService {
         FreeTable saved = freeTableRepository.save(freeTable);
         broadcastStatus(saved, message);
         return Optional.of(saved);
+    }
+
+    /**
+     * MESSAGE_GENERATION_EMPTY + alasan (mis. "24 Of 24 Odd Semester Courses Have No
+     * Specialization"). Diagnosa gagal tidak boleh menggagalkan penyelesaian generate.
+     */
+    private String describeEmptyGeneration(String timelineGenerationId) {
+        try {
+            boolean isOdd = timelineGenerationRepository.findById(timelineGenerationId)
+                    .map(TimelineGeneration::getIsOdd).map(Boolean.TRUE::equals).orElse(true);
+            List<String> reasons = generationDiagnosticService.explainEmptyGeneration(isOdd);
+            if (reasons != null && !reasons.isEmpty())
+                return MESSAGE_GENERATION_EMPTY + ": " + String.join("; ", reasons);
+        } catch (Exception e) {
+            System.err.println("Failed To Diagnose Empty Generation " + timelineGenerationId + ": " + e.getMessage());
+        }
+        return MESSAGE_GENERATION_EMPTY;
     }
 
     private void forceUnlock(String freeTableId) {

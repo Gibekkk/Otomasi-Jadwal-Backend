@@ -49,6 +49,7 @@ class FreeTableServiceTest {
     @Mock private AlgorithmService algorithmService;
     @Mock private PasswordHasherMatcher passwordMaker;
     @Mock private StatusHandler statusHandler;
+    @Mock private GenerationDiagnosticService generationDiagnosticService;
     @InjectMocks private FreeTableService freeTableService;
 
     private FreeTable freeTable;
@@ -148,6 +149,38 @@ class FreeTableServiceTest {
         generating();
         when(freeTableRepository.releaseGenerationLock("ft", "running")).thenReturn(1);
         when(lectureRepository.countByTimelineGenerationId_Id("running")).thenReturn(0L);
+
+        freeTableService.completeGeneration("running");
+
+        assertThat(freeTable.getTimelineGenerationId()).isSameAs(previous);
+        verify(statusHandler).broadcast(contains(FreeTableService.MESSAGE_GENERATION_EMPTY));
+    }
+
+    @Test
+    @DisplayName("complete: an empty result explains why, using the running generation's semester")
+    void completeEmptyExplainsWhy() throws Exception {
+        generating();
+        running.setIsOdd(false);
+        when(freeTableRepository.releaseGenerationLock("ft", "running")).thenReturn(1);
+        when(lectureRepository.countByTimelineGenerationId_Id("running")).thenReturn(0L);
+        when(timelineGenerationRepository.findById("running")).thenReturn(Optional.of(running));
+        when(generationDiagnosticService.explainEmptyGeneration(false))
+                .thenReturn(List.of("3 Of 3 Even Semester Courses Have No Specialization", "No Rooms (Non-Lab) Available"));
+
+        freeTableService.completeGeneration("running");
+
+        verify(statusHandler).broadcast(contains(FreeTableService.MESSAGE_GENERATION_EMPTY
+                + ": 3 Of 3 Even Semester Courses Have No Specialization; No Rooms (Non-Lab) Available"));
+    }
+
+    @Test
+    @DisplayName("complete: a failing diagnosis still finishes with the plain empty message")
+    void completeEmptyDiagnosisFailure() throws Exception {
+        generating();
+        when(freeTableRepository.releaseGenerationLock("ft", "running")).thenReturn(1);
+        when(lectureRepository.countByTimelineGenerationId_Id("running")).thenReturn(0L);
+        when(timelineGenerationRepository.findById("running")).thenReturn(Optional.of(running));
+        when(generationDiagnosticService.explainEmptyGeneration(true)).thenThrow(new RuntimeException("db down"));
 
         freeTableService.completeGeneration("running");
 

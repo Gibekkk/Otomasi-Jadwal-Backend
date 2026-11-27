@@ -114,7 +114,7 @@ Alurnya:
 3. Selama proses generate berjalan, `RequestInterceptor` memblokir semua request tulis (`POST`/`PUT`/`PATCH`/`DELETE`) selain ke `AuthController`, `UserController`, dan `timeline/generateComplete` — response `409 Conflict`.
 4. Setelah selesai, service eksternal memanggil balik `POST /api/v1/timeline/generateComplete` dengan body berisi `secretKey` untuk menandai proses selesai dan membuka kembali lock tulis. Kalau generate **gagal**, service eksternal memanggil `POST /api/v1/timeline/stopGenerate` (body JSON berisi `secretKey` dan `error`). Kedua endpoint ini dikecualikan dari lock tulis.
    - Selama generate berjalan, `GET /timeline/lectures` tetap menampilkan timeline **sebelumnya**.
-   - Kalau generate gagal, atau selesai tetapi tidak ada satu pun jadwal yang tersimpan, timeline sebelumnya dikembalikan (bukan diganti timeline kosong). Status WebSocket menyertakan field `message` berisi alasannya.
+   - Kalau generate gagal, atau selesai tetapi tidak ada satu pun jadwal yang tersimpan, timeline sebelumnya dikembalikan (bukan diganti timeline kosong). Status WebSocket menyertakan field `message` berisi alasannya. Untuk hasil kosong, pesannya ditambah diagnosa data (`GenerationDiagnosticService`), mis. `Generation Produced No Schedule, Previous Timeline Kept: 24 Of 24 Odd Semester Courses Have No Specialization; 2 Lab Courses Have No Lab With A Matching Specialization`. Course hanya bisa diajar dosen yang punya minimal satu spesialisasi yang sama, dan course lab butuh lab dengan spesialisasi yang sama.
    - Jaring pengaman: kalau callback dari service eksternal tidak pernah sampai (service mati, error, timeout 30 menit), backend tetap melepas lock begitu HTTP call ke `startGenerate` selesai, supaya sistem tidak terkunci selamanya.
 5. Perubahan status generate (`isGenerating`, `isOdd`, `academicYear`) di-broadcast realtime ke seluruh client yang terhubung ke WebSocket `/status`.
 
@@ -364,7 +364,7 @@ File `.env` harus berada di direktori kerja saat menjalankan `java -jar` (umumny
 ./mvnw test
 ```
 
-Cakupan test (324 test):
+Cakupan test (329 test):
 
 | Jenis | Folder | Isi |
 |---|---|---|
