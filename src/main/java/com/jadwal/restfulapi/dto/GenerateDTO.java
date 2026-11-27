@@ -12,6 +12,10 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class GenerateDTO {
 
+    /** Periode yang dipilih dari dropdown (GET /academicPeriod). Wajib. */
+    private String academicPeriodId;
+
+    // Diisi server dari periode yang dipilih; nilai kiriman client diabaikan.
     private int academicYear;
     private Boolean isOdd;
 

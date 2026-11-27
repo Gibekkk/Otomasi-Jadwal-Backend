@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import com.jadwal.restfulapi.model.AcademicPeriod;
 import com.jadwal.restfulapi.model.Category;
 import com.jadwal.restfulapi.model.Course;
 import com.jadwal.restfulapi.model.CourseSchedule;
@@ -28,6 +29,7 @@ import com.jadwal.restfulapi.model.User;
 import com.jadwal.restfulapi.model.enums.Day;
 import com.jadwal.restfulapi.model.enums.Religion;
 import com.jadwal.restfulapi.model.enums.Role;
+import com.jadwal.restfulapi.repository.AcademicPeriodRepository;
 import com.jadwal.restfulapi.repository.CategoryRepository;
 import com.jadwal.restfulapi.repository.CourseRepository;
 import com.jadwal.restfulapi.repository.CourseScheduleRepository;
@@ -78,6 +80,7 @@ public class TestData {
     @Autowired private LectureRepository lectureRepository;
     @Autowired private LectureLecturerRepository lectureLecturerRepository;
     @Autowired private FreeTableRepository freeTableRepository;
+    @Autowired private AcademicPeriodRepository academicPeriodRepository;
     @Autowired private PasswordHasherMatcher passwordHasherMatcher;
 
     // ------------------------------------------------------------ users
@@ -251,6 +254,19 @@ public class TestData {
 
     public void link(Lecturer lecturer, Specialization specialization) {
         lecturerSpecializationRepository.save(new LecturerSpecialization(null, lecturer, specialization));
+    }
+
+    // --------------------------------------------------- academic period
+
+    public AcademicPeriod academicPeriod(int academicYear, boolean isOdd, User by) {
+        AcademicPeriod period = new AcademicPeriod();
+        period.setAcademicYear(academicYear);
+        period.setIsOdd(isOdd);
+        period.setCreatedBy(by);
+        period.setEditedBy(by);
+        period.setCreatedAt(LocalDateTime.now());
+        period.setUpdatedAt(LocalDateTime.now());
+        return academicPeriodRepository.save(period);
     }
 
     // --------------------------------------------------------- timeline

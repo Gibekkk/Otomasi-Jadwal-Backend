@@ -75,7 +75,7 @@ class FreeTableServiceTest {
     @DisplayName("start: refuses when the atomic lock is already taken, without creating a timeline")
     void startRefusedWhenLocked() {
         when(freeTableRepository.acquireGenerationLock("ft")).thenReturn(0);
-        assertThatThrownBy(() -> freeTableService.startGenerating(freeTable, new GenerateDTO(2026, true), new User()))
+        assertThatThrownBy(() -> freeTableService.startGenerating(freeTable, new GenerateDTO(null, 2026, true), new User()))
                 .isInstanceOf(IllegalStateException.class).hasMessage("Generation In Process");
         verify(timelineGenerationRepository, never()).save(any());
         verify(algorithmService, never()).triggerStartGenerate(anyString());
@@ -88,7 +88,7 @@ class FreeTableServiceTest {
         when(timelineGenerationRepository.save(any())).thenReturn(running);
         when(algorithmService.triggerStartGenerate("secret")).thenReturn(new CompletableFuture<>());
 
-        FreeTable result = freeTableService.startGenerating(freeTable, new GenerateDTO(2026, true), new User());
+        FreeTable result = freeTableService.startGenerating(freeTable, new GenerateDTO(null, 2026, true), new User());
 
         assertThat(result.getIsGenerating()).isTrue();
         assertThat(result.getTimelineGenerationId()).isSameAs(running);
@@ -105,7 +105,7 @@ class FreeTableServiceTest {
         when(freeTableRepository.acquireGenerationLock("ft")).thenReturn(1);
         when(timelineGenerationRepository.save(any())).thenThrow(new IllegalStateException("db down"));
 
-        assertThatThrownBy(() -> freeTableService.startGenerating(freeTable, new GenerateDTO(2026, true), new User()))
+        assertThatThrownBy(() -> freeTableService.startGenerating(freeTable, new GenerateDTO(null, 2026, true), new User()))
                 .hasMessage("db down");
         verify(freeTableRepository).save(argThat(ft -> !ft.getIsGenerating() && ft.getSecretKey() == null));
     }
@@ -119,7 +119,7 @@ class FreeTableServiceTest {
         when(algorithmService.triggerStartGenerate("secret")).thenReturn(call);
         when(freeTableRepository.releaseGenerationLock("ft", "running")).thenReturn(1);
 
-        freeTableService.startGenerating(freeTable, new GenerateDTO(2026, true), new User());
+        freeTableService.startGenerating(freeTable, new GenerateDTO(null, 2026, true), new User());
         call.complete(false);
 
         assertThat(freeTable.getTimelineGenerationId()).isSameAs(previous);

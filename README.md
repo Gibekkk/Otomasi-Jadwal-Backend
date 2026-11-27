@@ -105,7 +105,7 @@ Proses generate jadwal **tidak dihitung di dalam backend Java ini**. Backend han
 
 Alurnya:
 
-1. Admin (`SUPERADMIN`/`BAA`/`PRODI`) memanggil `POST /api/v1/timeline/generate` dengan body `{ "academicYear": 2026, "isOdd": true }` beserta header `Token`.
+1. Admin (`SUPERADMIN`/`BAA`/`PRODI`) memanggil `POST /api/v1/timeline/generate` dengan body `{ "academicPeriodId": "<id>" }` beserta header `Token`. Tahun ajaran dan semester diambil dari periode terdaftar (lihat [Tahun ajaran & semester](#tahun-ajaran--semester)); `academicYear`/`isOdd` yang ikut dikirim diabaikan.
 2. Backend menandai status `isGenerating = true`, membuat `secretKey`, lalu memanggil secara **asynchronous (fire-and-forget)** service eksternal di:
    ```
    http://startgenerate-service:8082/startGenerate
@@ -120,7 +120,11 @@ Alurnya:
 
 > Tanpa service eksternal tersebut berjalan, seluruh endpoint CRUD lain tetap berfungsi normal; `POST /generate` akan langsung gagal dan lock tulis dilepas kembali.
 
-**Backend restart saat generate berjalan:** saat startup, kalau `is_generating` masih `true`, backend menunggu callback generator maksimal 35 menit; kalau tidak datang, lock dilepas dan timeline lama dikembalikan (`FreeTableService.recoverInterruptedGeneration`). `POST /generate` juga menolak `academicYear` di luar 2000–2100.
+**Backend restart saat generate berjalan:** saat startup, kalau `is_generating` masih `true`, backend menunggu callback generator maksimal 35 menit; kalau tidak datang, lock dilepas dan timeline lama dikembalikan (`FreeTableService.recoverInterruptedGeneration`). `POST /generate` menolak periode yang kosong (`400`) atau tidak ada / sudah dihapus (`404`).
+
+### Tahun ajaran & semester
+
+`/api/v1/academicPeriod` menyimpan pilihan dropdown Generate Timeline: `academicYear` (tahun awal, 2000–2100; `2026` = 2026/2027) + `isOdd`. Kombinasi yang sama tidak boleh dobel. Tulis: Super Admin & BAA; baca: Super Admin, BAA, Prodi Admin (yang boleh generate). Hapus bersifat soft delete. `TimelineGeneration` menyimpan salinan tahun & semester sendiri, jadi mengubah / menghapus periode tidak mengubah riwayat. Daftar diurutkan terbaru dulu.
 
 ### Seeder saat startup (`DataSeeder`)
 
@@ -128,6 +132,7 @@ Dijalankan setiap aplikasi start dan aman diulang (idempotent):
 
 - **Slot jadwal** 07:30–16:40 (50 menit) dan baris status generate (`free_tables`).
 - **Super Admin pertama** — hanya kalau belum ada Super Admin aktif (lihat [Autentikasi untuk Mencoba API](#autentikasi-untuk-mencoba-api)).
+- **Periode akademik dari riwayat** — hanya sekali, saat tabel `academic_periods` masih kosong sama sekali: tiap pasangan tahun + semester yang pernah dipakai generate didaftarkan, supaya dropdown tidak kosong setelah deploy pertama.
 - **Kategori tetap `Entrepreneurship` dan `Umum`** — selalu ada, aktif, dan bukan prodi (`isProdi = false`). Kategori ini dipakai untuk akses NTHUM Admin (dicocokkan berdasarkan nama), jadi tidak bisa di-rename atau dihapus lewat API. Baris lama dengan ejaan `Enterpreneurship` otomatis diganti namanya (id dan relasinya tetap).
 
 ### Pengaman bentrok timeline
@@ -187,6 +192,7 @@ Seluruh endpoint menggunakan prefix `${storage.api-prefix}`, default-nya **`/api
 | Category | `/api/v1/category` | `GET /all`, `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Course | `/api/v1/course` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}`, `PATCH /toggle/{id}/true\|false` |
 | Lecturer | `/api/v1/lecturer` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}`, `PATCH /toggle/{id}/true\|false` |
+| Academic Period | `/api/v1/academicPeriod` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Room | `/api/v1/room` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Lab | `/api/v1/lab` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Specialization | `/api/v1/specialization` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
@@ -358,15 +364,15 @@ File `.env` harus berada di direktori kerja saat menjalankan `java -jar` (umumny
 ./mvnw test
 ```
 
-Cakupan test (305 test):
+Cakupan test (324 test):
 
 | Jenis | Folder | Isi |
 |---|---|---|
-| Unit | `dto/` | Validasi semua DTO (user, course, lecturer, nama, timeline, login, room, category) |
+| Unit | `dto/` | Validasi semua DTO (user, course, lecturer, nama, timeline, login, room, category, academic period) |
 | Unit | `service/` | Auth (termasuk sesi user terhapus), User, Course, Category, Room, Specialization, `ScheduleService` (hitungan slot, lab = 3 slot), `TimelineConflictService` (bentrok & overflow), `FreeTableService` (state machine generate, recovery setelah restart) |
 | Unit | `transfer/` | Pembaca/penulis XLSX & CSV, parsing nilai sel, pencocokan ID/nama, rentang jam DLB |
 | Unit | `util/`, `controller/` | `FixedCategory`, `HTTPCode`, password hasher, error page JSON |
-| Feature (MockMvc) | `feature/` | Semua controller: Auth, User, Category, Prodi, Sub Major (2 endpoint), Course, Lecturer, Room, Lab, Specialization, Image (keamanan path), Timeline baca / edit / merge / split / generate, import-export, lock tulis saat generate |
+| Feature (MockMvc) | `feature/` | Semua controller: Auth, User, Category, Prodi, Academic Period, Sub Major (2 endpoint), Course, Lecturer, Room, Lab, Specialization, Image (keamanan path), Timeline baca / edit / merge / split / generate, import-export, lock tulis saat generate |
 | Integration (HTTP sungguhan) | `integration/` | Siklus hidup Category & Room lewat server sungguhan |
 | Smoke | `JadwalApplicationTests` | Context start, slot jadwal & free_tables ter-seed, handler import/export terdaftar |
 

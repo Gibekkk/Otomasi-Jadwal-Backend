@@ -17,10 +17,14 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.jadwal.restfulapi.model.AcademicPeriod;
 import com.jadwal.restfulapi.model.Category;
+import com.jadwal.restfulapi.model.TimelineGeneration;
 import com.jadwal.restfulapi.model.User;
 import com.jadwal.restfulapi.model.enums.Role;
+import com.jadwal.restfulapi.repository.AcademicPeriodRepository;
 import com.jadwal.restfulapi.repository.CategoryRepository;
+import com.jadwal.restfulapi.repository.TimelineGenerationRepository;
 import com.jadwal.restfulapi.repository.UserRepository;
 import com.jadwal.restfulapi.support.TestData;
 import com.jadwal.restfulapi.util.FixedCategory;
@@ -42,6 +46,40 @@ class DataSeederTest {
     @Autowired private TestData data;
     @Autowired private PasswordHasherMatcher passwordHasherMatcher;
     @Autowired private MockMvc mockMvc;
+    @Autowired private AcademicPeriodRepository academicPeriodRepository;
+    @Autowired private TimelineGenerationRepository timelineGenerationRepository;
+
+    @Test
+    @DisplayName("with no academic periods yet, the seeder registers each year/semester used by past generations once")
+    void seedsAcademicPeriodsFromHistoryOnce() {
+        assertThat(academicPeriodRepository.count()).isZero();
+        User admin = userRepository.findByUsernameAndDeletedAtIsNull("superadmin").orElseThrow();
+        generation(2025, true, admin);
+        generation(2025, true, admin);
+        generation(2025, false, admin);
+
+        dataSeeder.run();
+
+        List<AcademicPeriod> periods = academicPeriodRepository.findAllByDeletedAtIsNull();
+        assertThat(periods).extracting(AcademicPeriod::getLabel)
+                .containsExactlyInAnyOrder("2025/2026 Odd", "2025/2026 Even");
+
+        // Sekali saja: periode yang dihapus admin tidak dibuat lagi saat restart.
+        AcademicPeriod removed = periods.get(0);
+        removed.setDeletedAt(LocalDateTime.now());
+        academicPeriodRepository.save(removed);
+        dataSeeder.run();
+        assertThat(academicPeriodRepository.findAllByDeletedAtIsNull()).hasSize(1);
+        assertThat(academicPeriodRepository.count()).isEqualTo(2);
+    }
+
+    private void generation(int year, boolean isOdd, User by) {
+        TimelineGeneration generation = new TimelineGeneration();
+        generation.setAcademicYear(year);
+        generation.setIsOdd(isOdd);
+        generation.setGeneratedBy(by);
+        timelineGenerationRepository.save(generation);
+    }
 
     @Test
     @DisplayName("startup seeds a Super Admin 'superadmin' with the temporary password 'superadmin'")

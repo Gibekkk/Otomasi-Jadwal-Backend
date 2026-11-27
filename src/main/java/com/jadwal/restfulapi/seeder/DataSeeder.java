@@ -5,21 +5,26 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+import com.jadwal.restfulapi.model.AcademicPeriod;
 import com.jadwal.restfulapi.model.Category;
 import com.jadwal.restfulapi.model.FreeTable;
 import com.jadwal.restfulapi.model.Schedule;
 import com.jadwal.restfulapi.model.User;
 import com.jadwal.restfulapi.model.enums.Role;
+import com.jadwal.restfulapi.repository.AcademicPeriodRepository;
 import com.jadwal.restfulapi.repository.CategoryRepository;
 import com.jadwal.restfulapi.repository.FreeTableRepository;
 import com.jadwal.restfulapi.repository.ScheduleRepository;
+import com.jadwal.restfulapi.repository.TimelineGenerationRepository;
 import com.jadwal.restfulapi.repository.UserRepository;
 import com.jadwal.restfulapi.util.FixedCategory;
 import com.jadwal.restfulapi.util.PasswordHasherMatcher;
@@ -36,6 +41,8 @@ public class DataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final CategoryRepository categoryRepository;
     private final PasswordHasherMatcher passwordHasherMatcher;
+    private final AcademicPeriodRepository academicPeriodRepository;
+    private final TimelineGenerationRepository timelineGenerationRepository;
 
     private static final LocalTime SCHEDULE_START = LocalTime.of(7, 30);
     private static final LocalTime SCHEDULE_END = LocalTime.of(16, 40);
@@ -55,6 +62,7 @@ public class DataSeeder implements CommandLineRunner {
         seedFreeTable();
         User superAdmin = seedSuperAdmin();
         seedFixedCategories(superAdmin);
+        seedAcademicPeriodsFromHistory(superAdmin);
     }
 
     private void seedSchedules() {
@@ -131,6 +139,37 @@ public class DataSeeder implements CommandLineRunner {
         System.out.println("SuperAdmin seeder: akun '" + SUPERADMIN_USERNAME
                 + "' dibuat dengan password SEMENTARA -- SEGERA ganti password setelah login pertama!");
         return superAdmin;
+    }
+
+    /**
+     * Sekali saja, saat tabel academic_periods masih benar-benar kosong (termasuk
+     * yang terhapus): daftarkan pasangan tahun ajaran + semester yang sudah
+     * pernah dipakai generate, supaya dropdown Generate Timeline tidak kosong
+     * setelah fitur ini pertama kali di-deploy. Setelah itu periode hanya
+     * dikelola lewat tab Academic Year, dan periode yang dihapus tidak muncul lagi.
+     */
+    private void seedAcademicPeriodsFromHistory(User creator) {
+        if (creator == null || academicPeriodRepository.count() > 0)
+            return;
+        Set<String> seen = new LinkedHashSet<>();
+        int inserted = 0;
+        for (var generation : timelineGenerationRepository.findAll()) {
+            int year = generation.getAcademicYear();
+            Boolean isOdd = generation.getIsOdd();
+            if (isOdd == null || year < 2000 || year > 2100 || !seen.add(year + "-" + isOdd))
+                continue;
+            AcademicPeriod period = new AcademicPeriod();
+            period.setAcademicYear(year);
+            period.setIsOdd(isOdd);
+            period.setCreatedBy(creator);
+            period.setEditedBy(creator);
+            period.setCreatedAt(LocalDateTime.now());
+            period.setUpdatedAt(LocalDateTime.now());
+            academicPeriodRepository.save(period);
+            inserted++;
+        }
+        if (inserted > 0)
+            System.out.println("AcademicPeriod seeder: " + inserted + " periode dari riwayat generate ditambahkan.");
     }
 
     /**

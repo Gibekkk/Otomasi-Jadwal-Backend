@@ -27,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jadwal.restfulapi.model.AcademicPeriod;
 import com.jadwal.restfulapi.model.Category;
 import com.jadwal.restfulapi.model.Course;
 import com.jadwal.restfulapi.model.FreeTable;
@@ -37,6 +38,7 @@ import com.jadwal.restfulapi.model.TimelineGeneration;
 import com.jadwal.restfulapi.model.User;
 import com.jadwal.restfulapi.model.enums.Day;
 import com.jadwal.restfulapi.model.enums.Role;
+import com.jadwal.restfulapi.repository.AcademicPeriodRepository;
 import com.jadwal.restfulapi.repository.CategoryRepository;
 import com.jadwal.restfulapi.repository.CourseRepository;
 import com.jadwal.restfulapi.repository.CourseScheduleRepository;
@@ -79,6 +81,7 @@ class TimelineGenerationFeatureTest {
     @Autowired private LecturerRepository lecturerRepository;
     @Autowired private ScheduleRepository scheduleRepository;
     @Autowired private TimelineGenerationRepository timelineGenerationRepository;
+    @Autowired private AcademicPeriodRepository academicPeriodRepository;
     @Autowired private CourseScheduleRepository courseScheduleRepository;
     @Autowired private LectureRepository lectureRepository;
     @Autowired private LectureLecturerRepository lectureLecturerRepository;
@@ -96,6 +99,7 @@ class TimelineGenerationFeatureTest {
     private Schedule slot;
     private TimelineGeneration oldTimeline;
     private Lecture oldLecture;
+    private AcademicPeriod period;
 
     @BeforeEach
     void setUp() {
@@ -109,6 +113,7 @@ class TimelineGenerationFeatureTest {
         course = fx.course("Gen Course", 2, false, category, admin);
         room = fx.room("GEN-R1", admin);
         slot = fx.sortedSchedules().get(0);
+        period = fx.academicPeriod(2027, false, admin);
 
         oldTimeline = fx.timelineGeneration(admin);
         oldLecture = fx.lecture(oldTimeline, course, "A", false, 2, Day.MONDAY, slot, room, null);
@@ -129,6 +134,7 @@ class TimelineGenerationFeatureTest {
         jdbcTemplate.update("DELETE FROM lectures");
         jdbcTemplate.update("DELETE FROM course_schedules");
         jdbcTemplate.update("DELETE FROM timeline_generations");
+        jdbcTemplate.update("DELETE FROM academic_periods");
         jdbcTemplate.update("DELETE FROM courses WHERE name = 'Gen Course'");
         jdbcTemplate.update("DELETE FROM rooms WHERE name = 'GEN-R1'");
         jdbcTemplate.update("DELETE FROM categories WHERE name = 'Gen Category'");
@@ -317,13 +323,46 @@ class TimelineGenerationFeatureTest {
     }
 
     @Test
-    @DisplayName("/generate rejects a missing or nonsensical academic year")
-    void generateValidatesAcademicYear() throws Exception {
+    @DisplayName("/generate requires a registered academic period; typed-in year/semester alone is refused")
+    void generateRequiresAcademicPeriod() throws Exception {
         mockMvc.perform(post(BASE_URL + "/generate")
                 .header("Token", adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"isOdd\":true}"))
-                .andExpect(status().isBadRequest());
+                .content("{\"academicYear\":2026,\"isOdd\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Academic Period Cannot Be NULL"));
+        mockMvc.perform(post(BASE_URL + "/generate")
+                .header("Token", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"academicPeriodId\":\"does-not-exist\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Academic Period Not Found"));
+        assertThat(freeTable().getIsGenerating()).isFalse();
+    }
+
+    @Test
+    @DisplayName("/generate takes year + semester from the chosen period, ignoring values sent alongside it")
+    void generateUsesChosenPeriod() throws Exception {
+        mockMvc.perform(post(BASE_URL + "/generate")
+                .header("Token", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        Map.of("academicPeriodId", period.getId(), "academicYear", 1999, "isOdd", true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.academicYear").value(2027))
+                .andExpect(jsonPath("$.isOdd").value(false));
+        TimelineGeneration started = timelineGenerationRepository
+                .findById(freeTable().getTimelineGenerationId().getId()).orElseThrow();
+        assertThat(started.getAcademicYear()).isEqualTo(2027);
+        assertThat(started.getIsOdd()).isFalse();
+    }
+
+    @Test
+    @DisplayName("/generate refuses a deleted academic period")
+    void generateRefusesDeletedPeriod() throws Exception {
+        period.setDeletedAt(java.time.LocalDateTime.now());
+        academicPeriodRepository.save(period);
+        startGeneration().andExpect(status().isNotFound());
         assertThat(freeTable().getIsGenerating()).isFalse();
     }
 
@@ -331,7 +370,7 @@ class TimelineGenerationFeatureTest {
         return mockMvc.perform(post(BASE_URL + "/generate")
                 .header("Token", adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("academicYear", 2026, "isOdd", true))));
+                .content(objectMapper.writeValueAsString(Map.of("academicPeriodId", period.getId()))));
     }
 
     private FreeTable freeTable() {

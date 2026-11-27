@@ -25,6 +25,7 @@ import com.jadwal.restfulapi.service.FreeTableService;
 import com.jadwal.restfulapi.service.ScheduleService;
 import com.jadwal.restfulapi.service.TimelineConflictService;
 import com.jadwal.restfulapi.service.TimelineService;
+import com.jadwal.restfulapi.service.AcademicPeriodService;
 import com.jadwal.restfulapi.service.AuthService;
 import com.jadwal.restfulapi.util.ErrorMessage;
 import com.jadwal.restfulapi.util.FixedCategory;
@@ -34,6 +35,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import com.jadwal.restfulapi.model.Category;
 import com.jadwal.restfulapi.model.CourseSchedule;
+import com.jadwal.restfulapi.model.AcademicPeriod;
 import com.jadwal.restfulapi.model.FreeTable;
 import com.jadwal.restfulapi.model.Schedule;
 import com.jadwal.restfulapi.model.Lecture;
@@ -71,6 +73,9 @@ public class TimelineController {
 
     @Autowired
     private TimelineConflictService conflictService;
+
+    @Autowired
+    private AcademicPeriodService academicPeriodService;
 
     /**
      * Edit / merge / split dijalankan satu per satu. Tanpa ini, dua admin yang menyimpan bersamaan
@@ -341,6 +346,8 @@ public class TimelineController {
     }
 
     @SuccessExample(value = "{\"isGenerating\":true,\"isOdd\":true,\"academicYear\":2026}")
+    @ErrorExample(code = "400", name = "period-missing", message = "Academic Period Cannot Be NULL")
+    @ErrorExample(code = "404", name = "period-not-found", message = "Academic Period Not Found")
     @ErrorExample(code = "404", name = "not-found", message = "Status Not Found")
     @PostMapping("/generate")
     public ResponseEntity<Object> generate(HttpServletRequest request, @RequestBody GenerateDTO generateDTO) {
@@ -353,14 +360,19 @@ public class TimelineController {
                 Session session = sessionOpt.get();
                 User user = session.getUserId();
                 if (authService.isSuperAdmin(user) || authService.isBaaAdmin(user) || authService.isProdiAdmin(user)) {
-                    if (generateDTO.getIsOdd() == null) {
+                    // Tahun ajaran & semester hanya boleh dari periode yang sudah didaftarkan
+                    // Super Admin / BAA (tab Academic Year), bukan ketikan bebas.
+                    Optional<AcademicPeriod> periodOpt = academicPeriodService
+                            .findById(generateDTO.getAcademicPeriodId());
+                    if (generateDTO.getAcademicPeriodId() == null || generateDTO.getAcademicPeriodId().isBlank()) {
                         httpCode = HTTPCode.BAD_REQUEST;
-                        data = new ErrorMessage(httpCode, "Is Odd Cannot Be NULL");
-                    } else if (generateDTO.getAcademicYear() < 2000 || generateDTO.getAcademicYear() > 2100) {
-                        // Field int: kosong / NaN dari form terkirim sebagai 0.
-                        httpCode = HTTPCode.BAD_REQUEST;
-                        data = new ErrorMessage(httpCode, "Academic Year Must Be Between 2000 And 2100");
+                        data = new ErrorMessage(httpCode, "Academic Period Cannot Be NULL");
+                    } else if (periodOpt.isEmpty()) {
+                        httpCode = HTTPCode.NOT_FOUND;
+                        data = new ErrorMessage(httpCode, "Academic Period Not Found");
                     } else {
+                        generateDTO.setAcademicYear(periodOpt.get().getAcademicYear());
+                        generateDTO.setIsOdd(periodOpt.get().getIsOdd());
                         Optional<FreeTable> freeTableOpt = freeTableService.findStatus();
                         if (freeTableOpt.isEmpty()) {
                             httpCode = HTTPCode.NOT_FOUND;
