@@ -27,6 +27,7 @@ import com.jadwal.restfulapi.service.TimelineConflictService;
 import com.jadwal.restfulapi.service.TimelineService;
 import com.jadwal.restfulapi.service.AcademicPeriodService;
 import com.jadwal.restfulapi.service.AuthService;
+import com.jadwal.restfulapi.service.BlockedTimeService;
 import com.jadwal.restfulapi.util.ErrorMessage;
 import com.jadwal.restfulapi.util.FixedCategory;
 import com.jadwal.restfulapi.util.HTTPCode;
@@ -51,6 +52,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.ArrayList;
+import java.util.Comparator;
 
 @RestController
 @CrossOrigin
@@ -58,6 +60,9 @@ import java.util.ArrayList;
 public class TimelineController {
 
     private static final String LECTURE_SUMMARY_EXAMPLE = "{\"id\":\"uuid\",\"day\":\"MONDAY\",\"scheduleId\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"ruangan\":\"R.301\",\"ruanganId\":\"uuid\",\"sksCount\":2}";
+
+    @Autowired
+    private BlockedTimeService blockedTimeService;
 
     @Autowired
     private ScheduleService scheduleService;
@@ -89,7 +94,7 @@ public class TimelineController {
     private EntityManager entityManager;
 
     @NoAuth
-    @SuccessExample(value = "{\"monday\":[{\"id\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\"}],\"tuesday\":[],\"wednesday\":[],\"thursday\":[],\"friday\":[]}")
+    @SuccessExample(value = "{\"monday\":[{\"id\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerId\":\"uuid\",\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\"}],\"tuesday\":[],\"wednesday\":[],\"thursday\":[],\"friday\":[]}")
     @GetMapping("/lectures")
     public ResponseEntity<Object> getLectures() {
         HTTPCode httpCode = HTTPCode.OK;
@@ -210,7 +215,7 @@ public class TimelineController {
     }
 
     @NoAuth
-    @SuccessExample(value = "{\"id\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\",\"canEdit\":false}")
+    @SuccessExample(value = "{\"id\":\"uuid\",\"timeStart\":\"08:20:00\",\"timeEnd\":\"09:10:00\",\"mataKuliah\":\"Pemrograman Web\",\"isLab\":false,\"courseIndex\":1,\"ruangan\":\"R.301\",\"dosen\":[{\"lecturerId\":\"uuid\",\"lecturerName\":\"Dr. Andi Wijaya\",\"isMainLecturer\":true}],\"kategori\":\"Informatika\",\"canEdit\":false}")
     @ErrorExample(code = "404", name = "not-found", message = "Lecture Not Found")
     @GetMapping("/lectures/{lectureId}")
     public ResponseEntity<Object> getLecturesById(HttpServletRequest request, @PathVariable String lectureId) {
@@ -262,6 +267,29 @@ public class TimelineController {
             data = new ErrorMessage(httpCode, e.getMessage());
         }
 
+        return respond(httpCode, data);
+    }
+
+    /** Jam blokir untuk tampilan timeline (publik, sama seperti /lectures). */
+    @NoAuth
+    @SuccessExample(value = "[{\"id\":\"uuid\",\"name\":\"Ibadah Jumat\",\"days\":[\"Friday\"],\"startScheduleId\":\"uuid\",\"endScheduleId\":\"uuid\",\"timeStart\":\"11:50:00\",\"timeEnd\":\"13:30:00\"}]")
+    @GetMapping("/blockedTimes")
+    public ResponseEntity<Object> getBlockedTimes() {
+        HTTPCode httpCode = HTTPCode.OK;
+        Object data;
+        try {
+            List<Map<String, Object>> list = new ArrayList<>();
+            for (var blockedTime : blockedTimeService.findAll()) {
+                Map<String, Object> item = blockedTimeService.toResponse(blockedTime);
+                item.remove("createdAt");
+                item.remove("updatedAt");
+                list.add(item);
+            }
+            data = list;
+        } catch (Exception e) {
+            httpCode = HTTPCode.INTERNAL_SERVER_ERROR;
+            data = new ErrorMessage(httpCode, e.getMessage());
+        }
         return respond(httpCode, data);
     }
 
@@ -576,9 +604,14 @@ public class TimelineController {
             if (lectureLecturer.getLecturerId() == null)
                 continue;
             lecturers.add(Map.of(
+                    "lecturerId", lectureLecturer.getLecturerId().getId(),
                     "lecturerName", lectureLecturer.getLecturerId().getName(),
                     "isMainLecturer", lectureLecturer.getIsMainLecturer()));
         }
+        // Dosen utama dulu, lalu pendamping menurut nama: urutan stabil untuk tampilan & form edit.
+        lecturers.sort(Comparator
+                .comparing((Map<String, Object> l) -> !Boolean.TRUE.equals(l.get("isMainLecturer")))
+                .thenComparing(l -> String.valueOf(l.get("lecturerName"))));
         return lecturers;
     }
 

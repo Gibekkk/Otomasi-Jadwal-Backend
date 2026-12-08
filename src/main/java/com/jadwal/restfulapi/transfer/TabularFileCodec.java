@@ -42,6 +42,8 @@ import org.springframework.web.multipart.MultipartFile;
  * Baca / tulis tabel sederhana (1 baris header + baris data) sebagai XLSX atau CSV.
  *
  * <ul>
+ * <li>Baris data pertama (baris 2 di Excel) adalah baris contoh: template & export
+ * menulis contoh di sana, dan import selalu melewatinya.</li>
  * <li>Header dicocokkan tanpa peduli huruf besar, spasi, dan simbol.</li>
  * <li>CSV ditulis UTF-8 dengan BOM (agar Excel membaca huruf non-ASCII dengan benar)
  * dan dibaca dengan deteksi otomatis pemisah {@code ,} / {@code ;} / tab, karena
@@ -65,12 +67,32 @@ public class TabularFileCodec {
 
     // ------------------------------------------------------------------ write
 
+    /** Catatan umum di bawah daftar kolom pada sheet "Guide". */
+    static final List<String[]> GUIDE_NOTES = List.of(
+            new String[] { "Row 2 (example)", "Row 2 of the data sheet is an example and is NEVER imported, "
+                    + "whatever it contains. Keep it or overwrite it, but start your own data at row 3." },
+            new String[] { "Lists ( ; )", TransferValues.LIST_GUIDE },
+            new String[] { "Spaces", "Spaces at the start or end of a cell are ignored, and so are spaces around ; ." });
+
     public byte[] write(TabularFormat format, String sheetName, List<ColumnSpec> columns,
             List<List<Object>> rows, boolean includeGuide) {
+        return write(format, sheetName, columns, null, rows, includeGuide);
+    }
+
+    /**
+     * @param exampleRow ditulis sebagai baris 2 (abu-abu miring di XLSX); null = tanpa baris contoh
+     *                   (untuk export yang tidak bisa di-import kembali).
+     */
+    public byte[] write(TabularFormat format, String sheetName, List<ColumnSpec> columns, List<Object> exampleRow,
+            List<List<Object>> rows, boolean includeGuide) {
+        List<List<Object>> all = new ArrayList<>();
+        if (exampleRow != null)
+            all.add(exampleRow);
+        all.addAll(rows);
         try {
             return switch (format) {
-                case XLSX -> writeXlsx(sheetName, columns, rows, includeGuide);
-                case CSV -> writeCsv(columns, rows);
+                case XLSX -> writeXlsx(sheetName, columns, all, exampleRow != null, includeGuide);
+                case CSV -> writeCsv(columns, all);
             };
         } catch (IOException e) {
             throw new IllegalStateException("Failed To Build File: " + e.getMessage(), e);
@@ -78,9 +100,10 @@ public class TabularFileCodec {
     }
 
     private byte[] writeXlsx(String sheetName, List<ColumnSpec> columns, List<List<Object>> rows,
-            boolean includeGuide) throws IOException {
+            boolean firstRowIsExample, boolean includeGuide) throws IOException {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             CellStyle headerStyle = boldStyle(workbook);
+            CellStyle exampleStyle = exampleStyle(workbook);
             Sheet sheet = workbook.createSheet(sheetName);
             int[] widths = new int[columns.size()];
 
@@ -104,6 +127,8 @@ public class TabularFileCodec {
                     } else {
                         cell.setCellValue(value.toString());
                     }
+                    if (r == 0 && firstRowIsExample)
+                        cell.setCellStyle(exampleStyle);
                     widths[c] = Math.max(widths[c], value.toString().length());
                 }
             }
@@ -122,10 +147,20 @@ public class TabularFileCodec {
                     cell.setCellValue(titles[c]);
                     cell.setCellStyle(headerStyle);
                 }
-                for (int i = 0; i < columns.size(); i++) {
-                    Row row = guide.createRow(i + 1);
-                    row.createCell(0).setCellValue(columns.get(i).name());
-                    row.createCell(1).setCellValue(columns.get(i).guide());
+                int next = 1;
+                for (ColumnSpec column : columns) {
+                    Row row = guide.createRow(next++);
+                    row.createCell(0).setCellValue(column.name());
+                    row.createCell(1).setCellValue(column.guide());
+                }
+                next++; // baris kosong pemisah
+                Row notesHeader = guide.createRow(next++);
+                notesHeader.createCell(0).setCellValue("Notes");
+                notesHeader.getCell(0).setCellStyle(headerStyle);
+                for (String[] note : GUIDE_NOTES) {
+                    Row row = guide.createRow(next++);
+                    row.createCell(0).setCellValue(note[0]);
+                    row.createCell(1).setCellValue(note[1]);
                 }
                 guide.setColumnWidth(0, 24 * 256);
                 guide.setColumnWidth(1, 110 * 256);
@@ -139,6 +174,15 @@ public class TabularFileCodec {
     private CellStyle boldStyle(XSSFWorkbook workbook) {
         XSSFFont font = workbook.createFont();
         font.setBold(true);
+        CellStyle style = workbook.createCellStyle();
+        style.setFont(font);
+        return style;
+    }
+
+    private CellStyle exampleStyle(XSSFWorkbook workbook) {
+        XSSFFont font = workbook.createFont();
+        font.setItalic(true);
+        font.setColor(org.apache.poi.ss.usermodel.IndexedColors.GREY_50_PERCENT.getIndex());
         CellStyle style = workbook.createCellStyle();
         style.setFont(font);
         return style;
@@ -268,7 +312,7 @@ public class TabularFileCodec {
             int rowNumber) {
         if (values.stream().allMatch(v -> v == null || v.isBlank()))
             return;
-        if (table.size() >= MAX_DATA_ROWS + 1)
+        if (table.size() >= MAX_DATA_ROWS + 2) // + header + baris contoh
             throw new IllegalArgumentException("File Has Too Many Rows (Max " + MAX_DATA_ROWS + ")");
         table.add(values);
         rowNumbers.add(rowNumber);
@@ -324,6 +368,7 @@ public class TabularFileCodec {
         }
 
         List<TabularRow> rows = new ArrayList<>();
+        Integer exampleRowNumber = null;
         for (int i = headerIndex + 1; i < table.size(); i++) {
             List<String> values = table.get(i);
             Map<String, String> cells = new HashMap<>();
@@ -333,12 +378,18 @@ public class TabularFileCodec {
                 cells.put(keys.get(c), c < values.size() ? values.get(c) : null);
             }
             TabularRow row = new TabularRow(rowNumbers.get(i), cells);
-            if (!row.isBlank())
-                rows.add(row);
+            if (row.isBlank())
+                continue;
+            if (exampleRowNumber == null) {
+                // Baris data pertama = baris contoh dari template / export: tidak pernah di-import.
+                exampleRowNumber = row.rowNumber();
+                continue;
+            }
+            rows.add(row);
         }
         if (rows.size() > MAX_DATA_ROWS)
             throw new IllegalArgumentException("File Has Too Many Rows (Max " + MAX_DATA_ROWS + ")");
-        return new TabularData(headerKeys, rows);
+        return new TabularData(headerKeys, rows, exampleRowNumber);
     }
 
     /** Untuk test: baca byte array tanpa MultipartFile. */

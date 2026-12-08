@@ -467,6 +467,172 @@ class TimelineEditFeatureTest {
         perform("", lateLab, body(Day.FRIDAY, slots.get(0), lecturer2, room2)).andExpect(status().isOk());
     }
 
+    // ------------------------------------------------------- co-lecturers
+
+    @Test
+    @DisplayName("PUT /lecture/{id} with coLecturerIds replaces the co-lecturers; GET returns them with ids, main first")
+    void editReplacesCoLecturers() throws Exception {
+        Lecturer lecturer3 = newLecturer("Dosen Tiga");
+        fx.coLecturer(webA, lecturer2);
+        flushAndClear();
+
+        Map<String, Object> payload = body(Day.MONDAY, slots.get(0), lecturer1, room1);
+        payload.put("coLecturerIds", List.of(lecturer3.getId()));
+        perform("", webA, payload).andExpect(status().isOk());
+
+        assertThat(mainLecturerId(reload(webA))).isEqualTo(lecturer1.getId());
+        assertThat(coLecturerIds(reload(webA))).containsExactly(lecturer3.getId());
+
+        mockMvc.perform(get(BASE_URL + "/lectures/" + webA.getId()).header("Token", adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dosen.length()").value(2))
+                .andExpect(jsonPath("$.dosen[0].lecturerId").value(lecturer1.getId()))
+                .andExpect(jsonPath("$.dosen[0].isMainLecturer").value(true))
+                .andExpect(jsonPath("$.dosen[1].lecturerId").value(lecturer3.getId()))
+                .andExpect(jsonPath("$.dosen[1].isMainLecturer").value(false));
+    }
+
+    @Test
+    @DisplayName("PUT /lecture/{id} without coLecturerIds keeps the existing co-lecturers (older clients)")
+    void editWithoutCoLecturersKeepsThem() throws Exception {
+        fx.coLecturer(webA, lecturer2);
+        flushAndClear();
+
+        perform("", webA, body(Day.MONDAY, slots.get(1), lecturer1, room1)).andExpect(status().isOk());
+
+        assertThat(coLecturerIds(reload(webA))).containsExactly(lecturer2.getId());
+    }
+
+    @Test
+    @DisplayName("PUT /lecture/{id} with an empty coLecturerIds removes every co-lecturer")
+    void editWithEmptyCoLecturersRemovesThem() throws Exception {
+        fx.coLecturer(webA, lecturer2);
+        flushAndClear();
+
+        Map<String, Object> payload = body(Day.MONDAY, slots.get(0), lecturer1, room1);
+        payload.put("coLecturerIds", List.of());
+        perform("", webA, payload).andExpect(status().isOk());
+
+        assertThat(coLecturerIds(reload(webA))).isEmpty();
+        assertThat(mainLecturerId(reload(webA))).isEqualTo(lecturer1.getId());
+    }
+
+    @Test
+    @DisplayName("swapping main and co-lecturer leaves exactly one row per lecturer")
+    void editSwapsMainAndCoLecturer() throws Exception {
+        fx.coLecturer(webA, lecturer2);
+        flushAndClear();
+
+        Map<String, Object> payload = body(Day.MONDAY, slots.get(0), lecturer2, room1);
+        payload.put("coLecturerIds", List.of(lecturer1.getId()));
+        perform("", webA, payload).andExpect(status().isOk());
+
+        assertThat(mainLecturerId(reload(webA))).isEqualTo(lecturer2.getId());
+        assertThat(coLecturerIds(reload(webA))).containsExactly(lecturer1.getId());
+        assertThat(lectureLecturerRepository.findAllByLectureId(reload(webA))).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("invalid co-lecturer lists are rejected and change nothing")
+    void editRejectsInvalidCoLecturers() throws Exception {
+        Lecturer lecturer3 = newLecturer("Dosen Tiga");
+        Lecturer lecturer4 = newLecturer("Dosen Empat");
+        fx.coLecturer(webA, lecturer2);
+        flushAndClear();
+
+        Map<String, Object> payload = body(Day.MONDAY, slots.get(1), lecturer1, room1);
+        payload.put("coLecturerIds", List.of(lecturer1.getId()));
+        perform("", webA, payload).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("The Main Lecturer Cannot Also Be A Co-Lecturer"));
+
+        payload.put("coLecturerIds", List.of(lecturer3.getId(), lecturer3.getId()));
+        perform("", webA, payload).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Co-Lecturers Cannot Contain Duplicates"));
+
+        payload.put("coLecturerIds", List.of(lecturer2.getId(), lecturer3.getId(), lecturer4.getId()));
+        perform("", webA, payload).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("A Session Can Have At Most 3 Lecturers"));
+
+        payload.put("coLecturerIds", List.of(lecturer3.getId(), "does-not-exist"));
+        perform("", webA, payload).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Co-Lecturer Not Found: does-not-exist"));
+
+        Lecture fresh = reload(webA);
+        assertThat(fresh.getCourseScheduleId().getScheduleId().getId()).isEqualTo(slots.get(0).getId());
+        assertThat(coLecturerIds(fresh)).containsExactly(lecturer2.getId());
+    }
+
+    @Test
+    @DisplayName("split with new co-lecturers: the original and the new pieces all get the new lecturer set")
+    void splitCopiesUpdatedCoLecturers() throws Exception {
+        Lecturer lecturer3 = newLecturer("Dosen Tiga");
+        flushAndClear();
+
+        Map<String, Object> payload = body(Day.MONDAY, slots.get(0), lecturer1, room1);
+        payload.put("coLecturerIds", List.of(lecturer3.getId()));
+        payload.put("lectureSplitDatas", List.of(splitRow(Day.THURSDAY, slots.get(3), room2, 1)));
+        perform("/split", webA, payload).andExpect(status().isOk());
+
+        assertThat(coLecturerIds(reload(webA))).containsExactly(lecturer3.getId());
+        Lecture split = sessionsOf(webA).get(0);
+        assertThat(mainLecturerId(split)).isEqualTo(lecturer1.getId());
+        assertThat(coLecturerIds(split)).containsExactly(lecturer3.getId());
+    }
+
+    // ------------------------------------------------------- blocked time
+
+    @Test
+    @DisplayName("edit / split into a blocked time slot is rejected with 409; other days are not affected")
+    void editIntoBlockedTimeIsRejected() throws Exception {
+        fx.blockedTime("Ibadah Jumat", slots.get(5), slots.get(6), userRepository.findAll().get(0), Day.FRIDAY);
+        flushAndClear();
+
+        // webA = 3 SKS: slot 3..5 menabrak blokir di slot 5
+        perform("", webA, body(Day.FRIDAY, slots.get(3), lecturer1, room1))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Time Slot Is Blocked By Ibadah Jumat (Friday")));
+        assertThat(reload(webA).getCourseScheduleId().getDay()).isEqualTo(Day.MONDAY);
+
+        // potongan split di jam blokir juga ditolak
+        Map<String, Object> split = body(Day.MONDAY, slots.get(0), lecturer1, room1);
+        split.put("lectureSplitDatas", List.of(splitRow(Day.FRIDAY, slots.get(6), room2, 1)));
+        perform("/split", webA, split).andExpect(status().isConflict());
+        assertThat(sessionsOf(webA)).isEmpty();
+
+        perform("", webA, body(Day.FRIDAY, slots.get(2), lecturer1, room1)).andExpect(status().isOk()); // slot 2..4
+        perform("", webA, body(Day.THURSDAY, slots.get(5), lecturer1, room2)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("a lab's extra 2 slots count against a blocked time too")
+    void labPaddingHitsBlockedTime() throws Exception {
+        fx.blockedTime("Rapat", slots.get(5), slots.get(5), userRepository.findAll().get(0), Day.THURSDAY);
+        flushAndClear();
+
+        // lab 1 SKS di slot 3 menempati slot 3..5
+        perform("", praktikumLab, body(Day.THURSDAY, slots.get(3), lecturer1, room1)).andExpect(status().isConflict());
+        perform("", praktikumLab, body(Day.THURSDAY, slots.get(2), lecturer1, room1)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("sessions already inside a blocked time (block created after generating) are reported as BLOCKED")
+    void existingSessionInBlockedTimeIsReported() throws Exception {
+        var blocked = fx.blockedTime("Upacara", slots.get(1), slots.get(1), userRepository.findAll().get(0), Day.MONDAY);
+        flushAndClear();
+
+        mockMvc.perform(get(BASE_URL + "/conflicts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].type").value("BLOCKED"))
+                .andExpect(jsonPath("$[0].resourceId").value(blocked.getId()))
+                .andExpect(jsonPath("$[0].resourceName").value("Upacara"))
+                .andExpect(jsonPath("$[0].lectures[0].id").value(webA.getId()));
+
+        mockMvc.perform(get(BASE_URL + "/lectures"))
+                .andExpect(jsonPath("$.monday[?(@.id == '" + webA.getId() + "')].hasConflict").value(true))
+                .andExpect(jsonPath("$.tuesday[?(@.id == '" + webB.getId() + "')].hasConflict").value(false));
+    }
+
     // --------------------------------------------------------------- helpers
 
     private ResultActions perform(String suffix, Lecture lecture, Map<String, Object> payload) throws Exception {
@@ -520,6 +686,19 @@ class TimelineEditFeatureTest {
                 .filter(LectureLecturer::getIsMainLecturer)
                 .map(ll -> ll.getLecturerId().getId())
                 .findFirst().orElse(null);
+    }
+
+    private List<String> coLecturerIds(Lecture lecture) {
+        return lectureLecturerRepository.findAllByLectureId(lecture).stream()
+                .filter(ll -> !Boolean.TRUE.equals(ll.getIsMainLecturer()))
+                .map(ll -> ll.getLecturerId().getId())
+                .toList();
+    }
+
+    private Lecturer newLecturer(String name) {
+        Category category = reload(webA).getCourseScheduleId().getCourseId().getCategoryId();
+        User by = userRepository.findAll().get(0);
+        return fx.lecturer(name, category, by);
     }
 
     private void flushAndClear() {

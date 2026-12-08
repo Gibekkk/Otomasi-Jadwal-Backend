@@ -20,6 +20,8 @@ import com.jadwal.restfulapi.model.Room;
 import com.jadwal.restfulapi.model.Schedule;
 import com.jadwal.restfulapi.model.TimelineGeneration;
 import com.jadwal.restfulapi.model.enums.Day;
+import com.jadwal.restfulapi.model.BlockedTime;
+import com.jadwal.restfulapi.repository.BlockedTimeRepository;
 import com.jadwal.restfulapi.repository.LectureRepository;
 
 /**
@@ -36,6 +38,10 @@ import com.jadwal.restfulapi.repository.LectureRepository;
  *   menolak perubahan yang membuat bentrok baru (409).
  * - findConflicts(): mendeteksi bentrok yang SUDAH ada di timeline,
  *   misalnya hasil generator yang hanya membooking 1 slot untuk lab.
+ *
+ * Jam blokir (BlockedTime) diperlakukan sebagai bentrok untuk semua ruangan &
+ * dosen: edit ke jam blokir ditolak (409), dan sesi yang sudah terlanjur ada
+ * di jam blokir (mis. blokir dibuat setelah generate) dilaporkan bertipe BLOCKED.
  */
 @Service
 public class TimelineConflictService {
@@ -45,6 +51,36 @@ public class TimelineConflictService {
 
     @Autowired
     private LectureRepository lectureRepository;
+
+    @Autowired
+    private BlockedTimeRepository blockedTimeRepository;
+
+    /** Jam blokir aktif dalam bentuk indeks slot, untuk dicocokkan dengan Occupancy. */
+    private record BlockedRange(BlockedTime blockedTime, int startIndex, int endIndex) {
+
+        boolean hits(Occupancy occupancy) {
+            return blockedTime.getDays().contains(occupancy.day())
+                    && startIndex <= occupancy.endIndex() && occupancy.startIndex() <= endIndex;
+        }
+    }
+
+    private List<BlockedRange> blockedRanges(SlotIndex slotIndex) {
+        List<BlockedRange> ranges = new ArrayList<>();
+        for (BlockedTime blockedTime : blockedTimeRepository.findAllByDeletedAtIsNull()) {
+            Integer start = slotIndex.orderIndex.get(blockedTime.getStartScheduleId().getId());
+            Integer end = slotIndex.orderIndex.get(blockedTime.getEndScheduleId().getId());
+            if (start == null || end == null)
+                continue;
+            ranges.add(new BlockedRange(blockedTime, Math.min(start, end), Math.max(start, end)));
+        }
+        return ranges;
+    }
+
+    private String describe(BlockedRange range, Day day, SlotIndex slotIndex) {
+        return range.blockedTime().getName() + " (" + day + " "
+                + slotIndex.sorted.get(range.startIndex()).getTimeStart() + "-"
+                + slotIndex.timeEnd(range.endIndex()) + ")";
+    }
 
     /** Sesi yang akan disimpan (posisi barunya), untuk dicek sebelum commit. */
     public record ProposedSession(String label, Day day, Schedule start, int sksCount, boolean isLab, Room room,
@@ -82,6 +118,14 @@ public class TimelineConflictService {
             int end = start + ScheduleService.occupiedSlotCount(session.sksCount(), session.isLab()) - 1;
             proposed.add(new Occupancy(null, session.label(), session.day(), start, end, session.room(),
                     session.mainLecturer()));
+        }
+
+        for (BlockedRange range : blockedRanges(slotIndex)) {
+            for (Occupancy candidate : proposed) {
+                if (range.hits(candidate))
+                    throw TimelineEditException.conflict("Time Slot Is Blocked By "
+                            + describe(range, candidate.day(), slotIndex) + ": " + describe(candidate, slotIndex));
+            }
         }
 
         // Sesi-sesi baru tidak boleh saling bentrok (mis. potongan split di
@@ -134,6 +178,21 @@ public class TimelineConflictService {
                             slotIndex));
             }
         }
+        // Sesi di jam blokir.
+        List<BlockedRange> ranges = blockedRanges(slotIndex);
+        for (Occupancy occupancy : occupancies) {
+            for (BlockedRange range : ranges) {
+                if (!range.hits(occupancy))
+                    continue;
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("type", "BLOCKED");
+                entry.put("day", occupancy.day());
+                entry.put("resourceId", range.blockedTime().getId());
+                entry.put("resourceName", range.blockedTime().getName());
+                entry.put("lectures", List.of(sessionInfo(occupancy, slotIndex)));
+                conflicts.add(entry);
+            }
+        }
         // Sesi yang melewati slot terakhir hari itu (lab = 3 slot, tapi generator membooking 1).
         for (Occupancy occupancy : occupancies) {
             if (slotIndex.overflows(occupancy)) {
@@ -163,8 +222,9 @@ public class TimelineConflictService {
                 }
             }
         }
+        List<BlockedRange> ranges = blockedRanges(slotIndex);
         for (Occupancy occupancy : occupancies) {
-            if (slotIndex.overflows(occupancy))
+            if (slotIndex.overflows(occupancy) || ranges.stream().anyMatch(range -> range.hits(occupancy)))
                 ids.add(occupancy.lecture().getId());
         }
         return ids;

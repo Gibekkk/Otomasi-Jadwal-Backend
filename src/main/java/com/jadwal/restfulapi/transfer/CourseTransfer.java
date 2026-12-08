@@ -41,7 +41,8 @@ public class CourseTransfer extends AbstractEntityTransfer {
             new ColumnSpec("Lab", "Yes / No. Default No."),
             new ColumnSpec("Interdiscipline", "Yes / No. Default No."),
             new ColumnSpec("Active", "Yes / No. Default Yes."),
-            new ColumnSpec("Specializations", "Specialization names separated by ; (e.g. \"Networking; Database\"). Empty = none."));
+            new ColumnSpec("Specializations", "Specialization names, e.g. \"Web Development; Software Engineering\". "
+                    + TransferValues.LIST_GUIDE + " Empty = none."));
 
     @Autowired
     private CourseService courseService;
@@ -89,6 +90,14 @@ public class CourseTransfer extends AbstractEntityTransfer {
                     .filter(c -> Boolean.TRUE.equals(c.getIsInterdiscipline()) || FixedCategory.isFixed(c.getCategoryId()))
                     .toList();
         return courseService.findAllCourse();
+    }
+
+    @Override
+    public List<Object> exampleRow(User user) {
+        boolean nthum = isNtHum(user);
+        return List.of(TransferValues.EXAMPLE_MARKER, nthum ? "Entrepreneurship Basics" : "Web Programming", exampleCategory(user),
+                nthum ? "" : "Full-Stack Design", 3, 1, 40, "Yes", "No", "No", "Yes",
+                "Web Development; Software Engineering");
     }
 
     @Override

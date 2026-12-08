@@ -30,6 +30,7 @@ import com.jadwal.restfulapi.model.enums.Day;
 import com.jadwal.restfulapi.model.enums.Religion;
 import com.jadwal.restfulapi.model.enums.Role;
 import com.jadwal.restfulapi.repository.AcademicPeriodRepository;
+import com.jadwal.restfulapi.repository.BlockedTimeRepository;
 import com.jadwal.restfulapi.repository.CategoryRepository;
 import com.jadwal.restfulapi.repository.CourseRepository;
 import com.jadwal.restfulapi.repository.CourseScheduleRepository;
@@ -81,6 +82,7 @@ public class TestData {
     @Autowired private LectureLecturerRepository lectureLecturerRepository;
     @Autowired private FreeTableRepository freeTableRepository;
     @Autowired private AcademicPeriodRepository academicPeriodRepository;
+    @Autowired private BlockedTimeRepository blockedTimeRepository;
     @Autowired private PasswordHasherMatcher passwordHasherMatcher;
 
     // ------------------------------------------------------------ users
@@ -267,6 +269,22 @@ public class TestData {
         period.setCreatedAt(LocalDateTime.now());
         period.setUpdatedAt(LocalDateTime.now());
         return academicPeriodRepository.save(period);
+    }
+
+    // ------------------------------------------------------- blocked time
+
+    public com.jadwal.restfulapi.model.BlockedTime blockedTime(String name, Schedule start, Schedule end, User by,
+            com.jadwal.restfulapi.model.enums.Day... days) {
+        com.jadwal.restfulapi.model.BlockedTime blockedTime = new com.jadwal.restfulapi.model.BlockedTime();
+        blockedTime.setName(name);
+        blockedTime.getDays().addAll(java.util.List.of(days));
+        blockedTime.setStartScheduleId(start);
+        blockedTime.setEndScheduleId(end);
+        blockedTime.setCreatedBy(by);
+        blockedTime.setEditedBy(by);
+        blockedTime.setCreatedAt(LocalDateTime.now());
+        blockedTime.setUpdatedAt(LocalDateTime.now());
+        return blockedTimeRepository.save(blockedTime);
     }
 
     // --------------------------------------------------------- timeline

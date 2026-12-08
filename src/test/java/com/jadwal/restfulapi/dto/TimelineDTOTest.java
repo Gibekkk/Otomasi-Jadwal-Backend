@@ -25,6 +25,52 @@ class TimelineDTOTest {
     }
 
     @Test
+    @DisplayName("LectureDTO co-lecturers: optional, trimmed, no blanks / duplicates / main lecturer, at most 3 lecturers")
+    void coLecturers() {
+        LectureDTO dto = new LectureDTO("Monday", "s", "l", "r", null, null, java.util.List.of(" c1 ", "c2"));
+        assertThatCode(dto::checkDTO).doesNotThrowAnyException();
+        org.assertj.core.api.Assertions.assertThat(dto.getCoLecturerIds()).containsExactly("c1", "c2");
+
+        assertThatCode(() -> new LectureDTO("Monday", "s", "l", "r", null, null, null).checkDTO())
+                .doesNotThrowAnyException();
+        assertThatCode(() -> new LectureDTO("Monday", "s", "l", "r", null, null, java.util.List.of()).checkDTO())
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> new LectureDTO("Monday", "s", "l", "r", null, null, java.util.List.of(" ")).checkDTO())
+                .hasMessage("Co-Lecturer ID Cannot Be NULL");
+        assertThatThrownBy(() -> new LectureDTO("Monday", "s", "l", "r", null, null, java.util.List.of("l")).checkDTO())
+                .hasMessage("The Main Lecturer Cannot Also Be A Co-Lecturer");
+        assertThatThrownBy(() -> new LectureDTO("Monday", "s", "l", "r", null, null, java.util.List.of("c", "c ")).checkDTO())
+                .hasMessage("Co-Lecturers Cannot Contain Duplicates");
+        assertThatThrownBy(() -> new LectureDTO("Monday", "s", "l", "r", null, null,
+                java.util.List.of("a", "b", "c")).checkDTO())
+                .hasMessage("A Session Can Have At Most 3 Lecturers");
+    }
+
+    @Test
+    @DisplayName("BlockedTimeDTO: trimmed name up to 50 chars, at least one valid day, both slots")
+    void blockedTime() {
+        com.jadwal.restfulapi.dto.BlockedTimeDTO dto = new com.jadwal.restfulapi.dto.BlockedTimeDTO(
+                " Ibadah ", java.util.List.of(" friday", "Monday", "FRIDAY"), " s1 ", "s2");
+        assertThatCode(dto::checkDTO).doesNotThrowAnyException();
+        org.assertj.core.api.Assertions.assertThat(dto.getName()).isEqualTo("Ibadah");
+        org.assertj.core.api.Assertions.assertThat(dto.toDays()).containsExactly(
+                com.jadwal.restfulapi.model.enums.Day.MONDAY, com.jadwal.restfulapi.model.enums.Day.FRIDAY);
+        org.assertj.core.api.Assertions.assertThat(dto.getStartScheduleId()).isEqualTo("s1");
+
+        assertThatThrownBy(() -> new com.jadwal.restfulapi.dto.BlockedTimeDTO("x".repeat(51),
+                java.util.List.of("Monday"), "a", "b").checkDTO())
+                .hasMessage("Name Cannot Be Longer Than 50 Characters");
+        assertThatThrownBy(() -> new com.jadwal.restfulapi.dto.BlockedTimeDTO("x", null, "a", "b").checkDTO())
+                .hasMessage("Days Cannot Be Empty");
+        assertThatThrownBy(() -> new com.jadwal.restfulapi.dto.BlockedTimeDTO("x",
+                java.util.Arrays.asList("Monday", null), "a", "b").checkDTO())
+                .hasMessage("Day Cannot Be NULL");
+        assertThatThrownBy(() -> new com.jadwal.restfulapi.dto.BlockedTimeDTO("x",
+                java.util.List.of("Monday"), "a", " ").checkDTO())
+                .hasMessage("End Schedule ID Cannot Be NULL");
+    }
+
+    @Test
     @DisplayName("LectureSplitDTO requires all fields and 1-4 SKS")
     void split() {
         assertThatCode(() -> new LectureSplitDTO("s", "Friday", "r", 2).checkDTO()).doesNotThrowAnyException();

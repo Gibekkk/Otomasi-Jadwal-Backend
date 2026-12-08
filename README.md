@@ -126,6 +126,12 @@ Alurnya:
 
 `/api/v1/academicPeriod` menyimpan pilihan dropdown Generate Timeline: `academicYear` (tahun awal, 2000–2100; `2026` = 2026/2027) + `isOdd`. Kombinasi yang sama tidak boleh dobel. Tulis: Super Admin & BAA; baca: Super Admin, BAA, Prodi Admin (yang boleh generate). Hapus bersifat soft delete. `TimelineGeneration` menyimpan salinan tahun & semester sendiri, jadi mengubah / menghapus periode tidak mengubah riwayat. Daftar diurutkan terbaru dulu.
 
+`/api/v1/blockedTime` menyimpan **jam blokir**: `{name, days: ["Monday", ...], startScheduleId, endScheduleId}`. Pada setiap hari yang dipilih, semua slot dari `startScheduleId` sampai `endScheduleId` (inklusif, urut jam mulai) tidak boleh dipakai. Nama maksimal 50 karakter dan unik. Hari dicentang Senin–Jumat, minimal satu. Slot akhir tidak boleh sebelum slot awal. Tulis: Super Admin & BAA (ditolak `409` saat generate berjalan); baca: Super Admin, BAA, Prodi Admin. Hapus bersifat soft delete. Efeknya:
+- Generator (`Otomasi-Jadwal-Algorithm`, `filter.get_blocked_slots`) tidak menjadwalkan sesi di sana. Untuk lab, 2 slot tambahan yang tampil di timeline ikut dicek.
+- Edit / merge / split timeline ke jam blokir ditolak `409` "Time Slot Is Blocked By ...".
+- Sesi yang sudah ada di jam blokir (blokir dibuat setelah generate) dilaporkan `GET /timeline/conflicts` dengan `type: "BLOCKED"` dan `hasConflict: true`.
+- `GET /timeline/blockedTimes` (publik) dipakai frontend untuk menggambar blok merah bernama di grid.
+
 ### Seeder saat startup (`DataSeeder`)
 
 Dijalankan setiap aplikasi start dan aman diulang (idempotent):
@@ -162,13 +168,15 @@ User dan kategori/prodi sengaja tidak punya import/export (`404`).
 
 Aturan import:
 
+- **Baris 2 = baris contoh, tidak pernah di-import.** Baris 1 header, baris 2 (baris data pertama yang tidak kosong) selalu dilewati apa pun isinya, data mulai baris 3. Template dan export tab yang bisa di-import menulis contoh di baris 2 (kolom ID berisi `EXAMPLE (not imported)`, abu-abu miring di XLSX), jadi file export tetap bisa langsung di-import kembali. Response import menyertakan `exampleRow` (nomor baris yang dilewati). Export Timeline tidak punya baris contoh.
 - **All-or-nothing**: semua baris divalidasi dulu; kalau ada satu saja yang salah, tidak ada yang disimpan dan response `400` berisi `errors: [{row, message}]` dengan nomor baris seperti di Excel.
 - Baris dicocokkan lewat kolom **ID** (terisi saat export), atau lewat **Name** (tanpa peduli huruf besar) kalau ID kosong. Cocok = update, tidak cocok = data baru. **Tidak pernah menghapus** data yang tidak ada di file. Nama dosen tidak unik, jadi dua dosen bernama sama harus dibedakan dengan ID.
 - Kolom yang **tidak ada** di file = nilai lama dipertahankan. Kolom daftar / referensi (Specializations, Lab Type, Sub Major, hari ketersediaan) yang **kosong** = dikosongkan.
 - Baris yang menunjuk data di luar wewenang user (mis. mata kuliah interdisiplin prodi lain yang ikut ter-export) **dilewati** dan dilaporkan di `skipped`, bukan error.
 - Ketersediaan DLB dosen: satu kolom per hari (`Monday` … `Friday`) berisi rentang jam, mis. `07:30-09:10; 13:00-14:40`; batas rentang harus pas dengan jam mulai / selesai slot.
+- **Sel berisi daftar** (Specializations, hari ketersediaan) dipisah titik koma `;`. Setiap item di-trim, jadi `A;B`, `A; B`, dan `A ; B` sama saja; satu item per baris di dalam sel (Alt+Enter) juga boleh. Spasi non-breaking (U+00A0, sering ikut saat copy-paste) juga dibuang. Kalau item yang tidak dikenali mengandung koma, pesan error menyarankan memakai `;`.
 - CSV dibaca dengan deteksi pemisah `,` / `;` / tab (Excel berlocale Indonesia memakai `;`) dan encoding UTF-8 / Windows-1252. CSV hasil export memakai UTF-8 + BOM, dan teks berawalan `= + - @` diberi `'` supaya tidak dijalankan sebagai formula.
-- Template (`GET /template`) berisi header saja; versi XLSX punya sheet **Guide** yang menjelaskan tiap kolom.
+- Template (`GET /template`) berisi header + baris contoh; versi XLSX punya sheet **Guide** yang menjelaskan tiap kolom, baris contoh, dan aturan pemisah `;`.
 - Import ikut terkunci (`409`) saat generate berjalan, sama seperti endpoint tulis lain. Maksimal 5000 baris, file maks 10 MB.
 
 ### Firebase bersifat opsional
@@ -193,16 +201,19 @@ Seluruh endpoint menggunakan prefix `${storage.api-prefix}`, default-nya **`/api
 | Course | `/api/v1/course` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}`, `PATCH /toggle/{id}/true\|false` |
 | Lecturer | `/api/v1/lecturer` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}`, `PATCH /toggle/{id}/true\|false` |
 | Academic Period | `/api/v1/academicPeriod` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
+| Blocked Time | `/api/v1/blockedTime` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Room | `/api/v1/room` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Lab | `/api/v1/lab` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Specialization | `/api/v1/specialization` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Prodi | `/api/v1/prodi` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | SubMajor (BAA, lintas prodi) | `/api/v1/all/submajor` | `GET /{prodiId}`, `GET /{prodiId}/{id}`, `POST /{prodiId}`, `PUT /{prodiId}/{id}`, `DELETE /{prodiId}/{id}` |
 | SubMajor (Prodi Admin) | `/api/v1/prodiAdmin/submajor` | `GET`, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
-| Timeline / Generate | `/api/v1/timeline` | `GET /lectures`, `GET /lectures/{id}`, `GET /lectures/{id}/splits`, `GET /conflicts`, `GET /schedules`, `GET /status`, `PUT /lecture/{id}`, `PUT /lecture/{id}/merge`, `PUT /lecture/{id}/split`, `POST /generate`, `POST /generateComplete`, `POST /stopGenerate` |
+| Timeline / Generate | `/api/v1/timeline` | `GET /lectures`, `GET /lectures/{id}`, `GET /lectures/{id}/splits`, `GET /conflicts`, `GET /blockedTimes`, `GET /schedules`, `GET /status`, `PUT /lecture/{id}`, `PUT /lecture/{id}/merge`, `PUT /lecture/{id}/split`, `POST /generate`, `POST /generateComplete`, `POST /stopGenerate` |
 | Import / Export | `/api/v1/data` | `GET /{type}/export?format=xlsx\|csv`, `GET /{type}/template?format=xlsx\|csv`, `POST /{type}/import` (multipart `file`) |
 | Images | `/api/v1/images` | `GET /**` |
 | WebSocket | `/status` | Broadcast status generate secara realtime |
+
+**Edit sesi timeline** (`PUT /lecture/{id}`, `/merge`, `/split`): body `{day, scheduleId, roomId, lecturerId, coLecturerIds?}`. `lecturerId` = dosen utama. `coLecturerIds` opsional: kalau tidak dikirim, dosen pendamping lama dipertahankan; kalau dikirim (boleh `[]`), pendamping diganti persis dengan isi list. Maksimal 3 dosen per sesi, tanpa duplikat, dan dosen utama tidak boleh ada di list (`400`); id yang tidak ada `404`. Hasil split mewarisi dosen yang baru. Respons `dosen` di `GET /lectures` dan `GET /lectures/{id}` kini menyertakan `lecturerId`, dosen utama di urutan pertama. Pengecekan bentrok tetap hanya untuk dosen utama, mengikuti aturan generator.
 
 Detail lengkap request/response tiap endpoint tersedia otomatis di Swagger UI (lihat [Cara Menjalankan](#cara-menjalankan)).
 
@@ -364,7 +375,7 @@ File `.env` harus berada di direktori kerja saat menjalankan `java -jar` (umumny
 ./mvnw test
 ```
 
-Cakupan test (329 test):
+Cakupan test (350 test):
 
 | Jenis | Folder | Isi |
 |---|---|---|

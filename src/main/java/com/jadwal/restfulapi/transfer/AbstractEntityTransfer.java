@@ -61,7 +61,8 @@ public abstract class AbstractEntityTransfer implements EntityTransfer {
         if (!errors.isEmpty())
             throw new ImportValidationException(errors);
         if (data.rows().isEmpty())
-            throw new ImportValidationException(List.of(new RowError(0, "File Has No Data Rows")));
+            throw new ImportValidationException(List.of(new RowError(0,
+                    "File Has No Data Rows (Row 2 Is The Example Row And Is Never Imported, Start Your Data At Row 3)")));
 
         List<Map.Entry<TabularRow, Plan>> plans = new ArrayList<>();
         for (TabularRow row : data.rows()) {
@@ -134,6 +135,15 @@ public abstract class AbstractEntityTransfer implements EntityTransfer {
         return true;
     }
 
+    /** Kategori di baris contoh: prodi sendiri untuk Prodi Admin, Umum untuk NTHUM Admin. */
+    protected String exampleCategory(User user) {
+        if (isProdi(user) && user.getProdiId() != null)
+            return user.getProdiId().getName();
+        if (isNtHum(user))
+            return "Umum";
+        return "Informatics";
+    }
+
     // --------------------------------------------------------- lookup helpers
 
     /** Lookup kategori aktif berdasarkan nama (case-insensitive). */
@@ -166,7 +176,8 @@ public abstract class AbstractEntityTransfer implements EntityTransfer {
                 ids.add(specialization.getId());
         }
         if (!unknown.isEmpty())
-            throw new IllegalArgumentException("Specialization Not Found: " + String.join(", ", unknown));
+            throw new IllegalArgumentException("Specialization Not Found: " + String.join(", ", unknown)
+                    + TransferValues.commaHint(unknown));
         return ids;
     }
 

@@ -78,10 +78,12 @@ public class LecturerTransfer extends AbstractEntityTransfer {
                         + " (Indonesian names such as Kristen, Katolik, Konghucu also accepted). Required for new lecturers."),
                 new ColumnSpec("Interdiscipline", "Yes / No. Default No."),
                 new ColumnSpec("Active", "Yes / No. Default Yes."),
-                new ColumnSpec("Specializations", "Specialization names separated by ; (e.g. \"Networking; Database\"). Empty = none.")));
+                new ColumnSpec("Specializations", "Specialization names, e.g. \"Web Development; Software Engineering\". "
+                        + TransferValues.LIST_GUIDE + " Empty = none.")));
         for (Day day : Day.values()) {
             columns.add(new ColumnSpec(day.toString(),
-                    "DLB availability on " + day + ": time ranges separated by ;, e.g. \"07:00-09:30; 13:00-15:00\". "
+                    "DLB availability on " + day + ": time ranges written start-end, e.g. \"07:30-09:10; 13:20-15:00\". "
+                            + TransferValues.LIST_GUIDE + " Spaces around - are also fine (\"07:30 - 09:10\"). "
                             + "Each range must start at a slot start time and end at a slot end time. "
                             + "Leave every day empty for a lecturer who is available any time (not DLB)."));
         }
@@ -131,6 +133,30 @@ public class LecturerTransfer extends AbstractEntityTransfer {
         if (isProdi(user))
             return lecturerService.findLecturerByCategoryAndInterdiscipline(user.getProdiId());
         return lecturerService.findAllLecturer();
+    }
+
+    @Override
+    public List<Object> exampleRow(User user) {
+        List<Object> row = new ArrayList<>(List.of(TransferValues.EXAMPLE_MARKER, "Budi Santoso", exampleCategory(user), "Male", "Islam",
+                "No", "Yes", "Web Development; Software Engineering"));
+        // Contoh dosen DLB: jam diambil dari slot yang benar-benar ada, supaya contohnya valid.
+        List<Schedule> slots = scheduleService.findAllScheduleSortedByTimeStart();
+        for (Day day : Day.values()) {
+            String value = "";
+            if (day == Day.MONDAY && slots.size() >= 2) {
+                value = range(slots, 0, 1);
+                if (slots.size() >= 9)
+                    value += TransferValues.LIST_SEPARATOR + range(slots, 7, 8);
+            } else if (day == Day.WEDNESDAY && slots.size() >= 3) {
+                value = range(slots, 0, 2);
+            }
+            row.add(value);
+        }
+        return row;
+    }
+
+    private static String range(List<Schedule> slots, int from, int to) {
+        return slots.get(from).getTimeStart().format(TIME) + "-" + slots.get(to).getTimeEnd().format(TIME);
     }
 
     @Override
@@ -201,7 +227,8 @@ public class LecturerTransfer extends AbstractEntityTransfer {
         for (String part : TransferValues.splitList(cell)) {
             Matcher m = RANGE.matcher(part.trim());
             if (!m.matches())
-                throw new IllegalArgumentException(day + ": \"" + part + "\" Is Not A Time Range Like 07:00-09:30");
+                throw new IllegalArgumentException(day + ": \"" + part + "\" Is Not A Time Range Like 07:00-09:30"
+                        + TransferValues.commaHint(List.of(part)));
             LocalTime start = toTime(m.group(1), m.group(2), day, part);
             LocalTime end = toTime(m.group(3), m.group(4), day, part);
             if (!end.isAfter(start))

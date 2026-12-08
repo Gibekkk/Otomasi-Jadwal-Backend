@@ -40,6 +40,7 @@ class TimelineConflictServiceTest {
 
     @Mock private ScheduleService scheduleService;
     @Mock private LectureRepository lectureRepository;
+    @Mock private com.jadwal.restfulapi.repository.BlockedTimeRepository blockedTimeRepository;
     @InjectMocks private TimelineConflictService conflictService;
 
     private final List<Schedule> slots = new ArrayList<>();

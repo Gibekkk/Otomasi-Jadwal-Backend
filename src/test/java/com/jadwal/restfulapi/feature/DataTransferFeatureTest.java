@@ -233,8 +233,8 @@ class DataTransferFeatureTest {
                 "DT-LAB,30,No Such Lab"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors", hasSize(3)))
-                .andExpect(jsonPath("$.errors[0].row").value(3))
-                .andExpect(jsonPath("$.errors[1].row").value(4))
+                .andExpect(jsonPath("$.errors[0].row").value(4)) // baris 2 = contoh, data mulai baris 3
+                .andExpect(jsonPath("$.errors[1].row").value(5))
                 .andExpect(jsonPath("$.errors[2].message", containsString("No Such Lab")));
 
         flushAndClear();
@@ -254,7 +254,7 @@ class DataTransferFeatureTest {
     void duplicatesAndMissingColumns() throws Exception {
         importFile("room", superToken, csv("Name,Capacity", "DT-DUP,30", "dt-dup,40"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors[0].message", containsString("Row 2")));
+                .andExpect(jsonPath("$.errors[0].message", containsString("Row 3")));
         importFile("room", superToken, csv("Room,Capacity", "DT-X,30"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].message", containsString("Missing Column \"Name\"")));
@@ -269,7 +269,8 @@ class DataTransferFeatureTest {
             header.createCell(0).setCellValue("Name");
             header.createCell(1).setCellValue("Capacity");
             org.apache.poi.ss.usermodel.CellStyle style = workbook.createCellStyle();
-            for (int r = 1; r <= TabularFileCodecLimits.MAX + 500; r++)
+            sheet.createRow(1).createCell(0).setCellValue(EXAMPLE_LINE);
+            for (int r = 2; r <= TabularFileCodecLimits.MAX + 500; r++)
                 sheet.createRow(r).createCell(0).setCellStyle(style); // baris kosong berformat
             Row data = sheet.createRow(TabularFileCodecLimits.MAX + 600);
             data.createCell(0).setCellValue("DT-FAR");
@@ -291,7 +292,8 @@ class DataTransferFeatureTest {
             Row header = sheet.createRow(0);
             header.createCell(0).setCellValue("Name");
             header.createCell(1).setCellValue("Capacity");
-            Row row = sheet.createRow(1);
+            sheet.createRow(1).createCell(0).setCellValue(EXAMPLE_LINE);
+            Row row = sheet.createRow(2);
             row.createCell(0).setCellFormula("\"DT-\"&\"FORMULA\"");
             row.createCell(1).setCellFormula("20+5");
             workbook.getCreationHelper().createFormulaEvaluator().evaluateAll(); // seperti Excel saat menyimpan
@@ -363,19 +365,91 @@ class DataTransferFeatureTest {
     }
 
     @Test
-    @DisplayName("xlsx template contains the header and a Guide sheet; csv template only the header")
+    @DisplayName("templates have the header plus an example row in row 2; xlsx also has a Guide sheet with notes")
     void templates() throws Exception {
         byte[] bytes = mockMvc.perform(get(BASE + "/course/template?format=xlsx").header("Token", superToken))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
-            assertThat(workbook.getSheetAt(0).getPhysicalNumberOfRows()).isEqualTo(1);
-            assertThat(workbook.getSheet("Guide")).isNotNull();
+            Sheet sheet = workbook.getSheetAt(0);
+            assertThat(sheet.getPhysicalNumberOfRows()).isEqualTo(2);
+            Row example = sheet.getRow(1);
+            assertThat(example.getCell(0).getStringCellValue()).isEqualTo("EXAMPLE (not imported)");
+            assertThat(example.getCell(11).getStringCellValue()).isEqualTo("Web Development; Software Engineering");
+            assertThat(workbook.getFontAt(example.getCell(1).getCellStyle().getFontIndex()).getItalic()).isTrue();
+            Sheet guide = workbook.getSheet("Guide");
+            assertThat(guide).isNotNull();
+            List<String> guideText = new ArrayList<>();
+            guide.forEach(r -> r.forEach(c -> guideText.add(c.getStringCellValue())));
+            assertThat(String.join("\n", guideText)).contains("NEVER imported").contains("\"A;B\", \"A; B\" and \"A ; B\"");
         }
         String csvTemplate = mockMvc.perform(get(BASE + "/room/template?format=csv").header("Token", superToken))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(csvTemplate.strip()).isEqualTo("﻿ID,Name,Capacity,Lab Type");
+        assertThat(csvTemplate.strip().lines().toList())
+                .containsExactly("\uFEFFID,Name,Capacity,Lab Type", "EXAMPLE (not imported),Lab 302,40,Computer Lab");
         mockMvc.perform(get(BASE + "/room/template?format=pdf").header("Token", superToken))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("a template downloaded and filled in from row 3 imports everything except the example row")
+    void filledTemplateSkipsExampleRow() throws Exception {
+        byte[] template = mockMvc.perform(get(BASE + "/specialization/template?format=csv").header("Token", superToken))
+                .andReturn().getResponse().getContentAsByteArray();
+        String filled = new String(template, StandardCharsets.UTF_8) + ",Data Mining DT\r\n";
+        importFile("specialization", superToken,
+                new MockMultipartFile("file", "spec.csv", "text/csv", filled.getBytes(StandardCharsets.UTF_8)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.created").value(1))
+                .andExpect(jsonPath("$.exampleRow").value(2));
+        flushAndClear();
+        assertThat(specializationRepository.findAll()).extracting(Specialization::getName)
+                .contains("Data Mining DT").doesNotContain("Web Development");
+
+        // Baris 2 tetap dilewati walau berisi data asli (bukan penanda EXAMPLE).
+        importFile("specialization", superToken, rawCsv("Name", "Real But Row 2", "Row Three DT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.created").value(1));
+        flushAndClear();
+        assertThat(specializationRepository.findAll()).extracting(Specialization::getName)
+                .contains("Row Three DT").doesNotContain("Real But Row 2");
+
+        importFile("specialization", superToken, rawCsv("Name", "Only The Example"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].message", containsString("Row 2 Is The Example Row")));
+    }
+
+    @Test
+    @DisplayName("exports of importable tabs start with the example row, the timeline export does not")
+    void exportsHaveExampleRow() throws Exception {
+        fx.room("DT-EX", admin);
+        flushAndClear();
+        List<List<String>> table = readXlsx(mockMvc.perform(get(BASE + "/room/export?format=xlsx")
+                .header("Token", superToken)).andReturn().getResponse().getContentAsByteArray());
+        assertThat(table.get(1).get(0)).isEqualTo("EXAMPLE (not imported)");
+        assertThat(table).anySatisfy(r -> assertThat(r.get(1)).isEqualTo("DT-EX"));
+
+        String timeline = mockMvc.perform(get(BASE + "/timeline/export?format=csv").header("Token", superToken))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(timeline).doesNotContain("EXAMPLE");
+    }
+
+    @Test
+    @DisplayName("list cells work with or without spaces around ;, with line breaks and non-breaking spaces")
+    void listSeparatorsAreTrimmed() throws Exception {
+        importFile("lab", superToken, csv("Name,Specializations",
+                "Lab A DT,Networking DT;Database DT",
+                "Lab B DT,Networking DT ; Database DT",
+                "Lab C DT,\"  Networking DT\u00A0;\u00A0 Database DT ;\"",
+                "Lab D DT,\"Networking DT\nDatabase DT\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.created").value(4));
+        flushAndClear();
+        for (String name : List.of("Lab A DT", "Lab B DT", "Lab C DT", "Lab D DT"))
+            assertThat(labSpecializationNames(name)).as(name).containsExactlyInAnyOrder("Networking DT", "Database DT");
+
+        importFile("lab", superToken, csv("Name,Specializations", "Lab E DT,\"Networking DT, Database DT\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].message", containsString("Separate Items With ; Not ,")));
     }
 
     @Test
@@ -652,16 +726,28 @@ class DataTransferFeatureTest {
         return result;
     }
 
-    private static MockMultipartFile csv(String... lines) {
+    /** CSV seperti dari template: header, baris contoh (baris 2, selalu dilewati), lalu {@code rows}. */
+    private static MockMultipartFile csv(String header, String... rows) {
+        List<String> lines = new ArrayList<>();
+        lines.add(header);
+        lines.add(EXAMPLE_LINE);
+        lines.addAll(List.of(rows));
+        return rawCsv(lines.toArray(String[]::new));
+    }
+
+    private static MockMultipartFile rawCsv(String... lines) {
         return new MockMultipartFile("file", "data.csv", "text/csv",
                 (String.join("\r\n", lines) + "\r\n").getBytes(StandardCharsets.UTF_8));
     }
+
+    private static final String EXAMPLE_LINE = "EXAMPLE (not imported)";
 
     private static MockMultipartFile xlsx(String[] header, String[]... rows) throws Exception {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet("Data");
             List<String[]> all = new ArrayList<>();
             all.add(header);
+            all.add(new String[] { EXAMPLE_LINE }); // baris 2 = contoh, selalu dilewati
             all.addAll(List.of(rows));
             for (int r = 0; r < all.size(); r++) {
                 Row row = sheet.createRow(r);

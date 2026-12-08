@@ -44,6 +44,11 @@ public class SpecializationTransfer extends AbstractEntityTransfer {
     }
 
     @Override
+    public List<Object> exampleRow(User user) {
+        return List.of(TransferValues.EXAMPLE_MARKER, "Web Development");
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<List<Object>> exportRows(User user) {
         return specializationService.findAllSpecialization().stream()

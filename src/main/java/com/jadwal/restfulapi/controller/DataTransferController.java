@@ -44,7 +44,9 @@ import jakarta.servlet.http.HttpServletRequest;
  *
  * <ul>
  * <li>{@code GET /data/{type}/export?format=xlsx|csv}: data yang terlihat user di tab itu.</li>
- * <li>{@code GET /data/{type}/template?format=xlsx|csv}: header kosong (+ sheet "Guide" di XLSX).</li>
+ * <li>{@code GET /data/{type}/template?format=xlsx|csv}: header + 1 baris contoh (+ sheet "Guide" di XLSX).</li>
+ * <li>Baris 2 (baris data pertama) selalu baris contoh: ditulis oleh template & export tab yang bisa
+ * di-import, dan selalu dilewati saat import (nomornya dikembalikan sebagai {@code exampleRow}).</li>
  * <li>{@code POST /data/{type}/import} (multipart, field {@code file}): tambah / perbarui data,
  * all-or-nothing. Tidak pernah menghapus data yang tidak ada di file.</li>
  * </ul>
@@ -84,7 +86,10 @@ public class DataTransferController {
             if (!transfer.canExport(user))
                 return error(HTTPCode.FORBIDDEN, "Access Denied");
             TabularFormat tabularFormat = TabularFormat.fromParam(format);
-            byte[] bytes = codec.write(tabularFormat, transfer.sheetName(), transfer.columns(),
+            // Tab yang bisa di-import diberi baris contoh juga, supaya file export bisa langsung
+            // di-import kembali (baris 2 selalu dilewati saat import).
+            List<Object> example = transfer.supportsImport() ? transfer.exampleRow(user) : null;
+            byte[] bytes = codec.write(tabularFormat, transfer.sheetName(), transfer.columns(), example,
                     transfer.exportRows(user), false);
             return file(bytes, tabularFormat, transfer.key() + "-" + LocalDateTime.now().format(FILE_STAMP));
         } catch (ApiError e) {
@@ -110,7 +115,8 @@ public class DataTransferController {
             if (!transfer.canImport(user))
                 return error(HTTPCode.FORBIDDEN, "Access Denied");
             TabularFormat tabularFormat = TabularFormat.fromParam(format);
-            byte[] bytes = codec.write(tabularFormat, transfer.sheetName(), transfer.columns(), List.of(), true);
+            byte[] bytes = codec.write(tabularFormat, transfer.sheetName(), transfer.columns(),
+                    transfer.exampleRow(user), List.of(), true);
             return file(bytes, tabularFormat, transfer.key() + "-template");
         } catch (ApiError e) {
             return error(e.code, e.getMessage());
@@ -122,7 +128,7 @@ public class DataTransferController {
     }
 
     @SuccessExample(value = "{\"message\":\"Import Finished: 3 Created, 5 Updated\",\"created\":3,\"updated\":5,"
-            + "\"skipped\":[{\"row\":7,\"message\":\"Course \\\"Fisika\\\" Belongs To Teknik Sipil, Which You Cannot Edit\"}]}")
+            + "\"exampleRow\":2,\"skipped\":[{\"row\":7,\"message\":\"Course \\\"Fisika\\\" Belongs To Teknik Sipil, Which You Cannot Edit\"}]}")
     @ErrorExample(code = "400", name = "invalid-rows", message = "Import Failed, Nothing Was Saved: 2 Problems Found")
     @ErrorExample(code = "400", name = "bad-file", message = "Unsupported File Type, Upload A .xlsx Or .csv File")
     @ErrorExample(code = "401", name = "session-invalid", message = "Authentication Failed")
@@ -155,6 +161,7 @@ public class DataTransferController {
             body.put("created", result.created());
             body.put("updated", result.updated());
             body.put("skipped", result.skipped());
+            body.put("exampleRow", data.exampleRowNumber());
             return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(body);
         } catch (ApiError e) {
             return error(e.code, e.getMessage());

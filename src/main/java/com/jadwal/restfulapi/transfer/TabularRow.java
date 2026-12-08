@@ -18,11 +18,11 @@ public record TabularRow(int rowNumber, Map<String, String> cells) {
         String value = cells.get(normalizeHeader(column));
         if (value == null)
             return null;
-        String trimmed = value.trim();
+        String trimmed = TransferValues.clean(value);
         return trimmed.isEmpty() ? null : trimmed;
     }
 
     public boolean isBlank() {
-        return cells.values().stream().allMatch(v -> v == null || v.isBlank());
+        return cells.values().stream().allMatch(v -> v == null || TransferValues.clean(v).isEmpty());
     }
 }

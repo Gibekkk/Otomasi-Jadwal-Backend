@@ -54,6 +54,12 @@ public class RoomTransfer extends AbstractEntityTransfer {
     }
 
     @Override
+    public List<Object> exampleRow(User user) {
+        // Ruang lab: Lab Type = nama lab dari tab Lab. Ruang biasa: kosongkan atau isi "-".
+        return List.of(TransferValues.EXAMPLE_MARKER, "Lab 302", 40, "Computer Lab");
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<List<Object>> exportRows(User user) {
         return roomService.findAllRoom().stream()

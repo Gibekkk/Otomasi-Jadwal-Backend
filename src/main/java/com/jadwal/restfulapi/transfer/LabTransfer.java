@@ -22,7 +22,8 @@ public class LabTransfer extends AbstractEntityTransfer {
     private static final List<ColumnSpec> COLUMNS = List.of(
             new ColumnSpec("ID", "Leave empty for new rows. Filled in by export; used to rename an existing lab."),
             new ColumnSpec("Name", "Required. Max 50 characters. A row whose name already exists updates that lab."),
-            new ColumnSpec("Specializations", "Specialization names separated by ; (e.g. \"Networking; Database\"). Empty = none."));
+            new ColumnSpec("Specializations", "Specialization names, e.g. \"Web Development; Software Engineering\". "
+                    + TransferValues.LIST_GUIDE + " Empty = none."));
 
     @Autowired
     private RoomService roomService;
@@ -51,6 +52,11 @@ public class LabTransfer extends AbstractEntityTransfer {
     public boolean canImport(User user) {
         // Sama dengan POST/PUT /lab.
         return isSuper(user) || isBaa(user);
+    }
+
+    @Override
+    public List<Object> exampleRow(User user) {
+        return List.of(TransferValues.EXAMPLE_MARKER, "Computer Lab", "Programming Fundamentals; Web Development");
     }
 
     @Override

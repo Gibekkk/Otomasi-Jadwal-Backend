@@ -46,6 +46,11 @@ public class SubMajorTransfer extends AbstractEntityTransfer {
     }
 
     @Override
+    public List<Object> exampleRow(User user) {
+        return List.of(TransferValues.EXAMPLE_MARKER, "Full-Stack Design");
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<List<Object>> exportRows(User user) {
         return categoryService.findAllSubMajorsByCategory(user.getProdiId()).stream()

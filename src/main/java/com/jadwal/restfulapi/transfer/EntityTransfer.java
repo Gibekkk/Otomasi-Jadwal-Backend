@@ -22,6 +22,15 @@ public interface EntityTransfer {
 
     List<List<Object>> exportRows(User user);
 
+    /**
+     * Baris contoh yang ditulis di baris 2 template & export (urutan sama dengan
+     * {@link #columns()}). Baris 2 selalu dilewati saat import. null = tanpa contoh
+     * (tab yang hanya bisa di-export).
+     */
+    default List<Object> exampleRow(User user) {
+        return null;
+    }
+
     default boolean supportsImport() {
         return true;
     }

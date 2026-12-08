@@ -286,7 +286,8 @@ public class TimelineService {
     // Internals
     // ------------------------------------------------------------------
 
-    private record EditTarget(Day day, Schedule schedule, Room room, Lecturer lecturer) {
+    /** coLecturers null = pendamping tidak diubah. */
+    private record EditTarget(Day day, Schedule schedule, Room room, Lecturer lecturer, List<Lecturer> coLecturers) {
     }
 
     private record SplitPiece(Day day, Schedule schedule, Room room, int sks) {
@@ -300,7 +301,14 @@ public class TimelineService {
                 .orElseThrow(() -> TimelineEditException.notFound("Room Not Found"));
         Lecturer lecturer = lecturerRepository.findByIdAndDeletedAtIsNull(lectureDTO.getLecturerId())
                 .orElseThrow(() -> TimelineEditException.notFound("Lecturer Not Found"));
-        return new EditTarget(Day.fromString(lectureDTO.getDay()), schedule, room, lecturer);
+        List<Lecturer> coLecturers = null;
+        if (lectureDTO.getCoLecturerIds() != null) {
+            coLecturers = new ArrayList<>();
+            for (String coLecturerId : lectureDTO.getCoLecturerIds())
+                coLecturers.add(lecturerRepository.findByIdAndDeletedAtIsNull(coLecturerId)
+                        .orElseThrow(() -> TimelineEditException.notFound("Co-Lecturer Not Found: " + coLecturerId)));
+        }
+        return new EditTarget(Day.fromString(lectureDTO.getDay()), schedule, room, lecturer, coLecturers);
     }
 
     private void applyEdit(Lecture lecture, EditTarget target) {
@@ -309,7 +317,30 @@ public class TimelineService {
         courseSchedule.setRoomId(target.room());
         courseSchedule.setScheduleId(target.schedule());
         lecture.setCourseScheduleId(courseScheduleRepository.save(courseSchedule));
+        if (target.coLecturers() != null)
+            removeCoLecturers(lecture);
         setMainLecturer(lecture, target.lecturer());
+        if (target.coLecturers() != null)
+            for (Lecturer coLecturer : target.coLecturers())
+                addLecturer(lecture, coLecturer, false);
+    }
+
+    /** Hapus semua dosen pendamping (baris isMainLecturer = false). */
+    private void removeCoLecturers(Lecture lecture) {
+        List<LectureLecturer> coRows = new ArrayList<>();
+        for (LectureLecturer lectureLecturer : lecture.getLectureLecturers())
+            if (!Boolean.TRUE.equals(lectureLecturer.getIsMainLecturer()))
+                coRows.add(lectureLecturer);
+        lecture.getLectureLecturers().removeAll(coRows);
+        lectureLecturerRepository.deleteAll(coRows);
+    }
+
+    private void addLecturer(Lecture lecture, Lecturer lecturer, boolean isMain) {
+        LectureLecturer row = new LectureLecturer();
+        row.setIsMainLecturer(isMain);
+        row.setLecturerId(lecturer);
+        row.setLectureId(lecture);
+        lecture.getLectureLecturers().add(lectureLecturerRepository.save(row));
     }
 
     /**
